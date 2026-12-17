@@ -154,3 +154,11 @@ def _tests_do_not_depend_on_the_host(request: pytest.FixtureRequest, monkeypatch
     yield
     if problems:
         pytest.fail("this test depends on the OS it runs on:\n  " + "\n  ".join(sorted(set(problems))))
+
+
+@pytest.fixture(autouse=True)
+def _cli_output_stays_english_by_default(monkeypatch: pytest.MonkeyPatch):
+    """CLI output is Chinese when the spoken language is zh. Pin the language
+    to English so a developer's own ~/.config/freefall/config.toml cannot
+    change what the tests see; the Chinese-output tests set it themselves."""
+    monkeypatch.setenv("FREEFALL_STT_LANGUAGE", "")

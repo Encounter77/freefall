@@ -2251,6 +2251,7 @@ class Brain:
         first = await self.ring.wait_first(timeout=5.0)
         if first is None:
             from ..i18n import no_frames
+
             return RunResult("error", error=no_frames(self.cfg.language))
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)
@@ -2451,10 +2452,12 @@ class Brain:
         return result
 
 
-def timing_table(timings: list[ActionTiming]) -> str:
+def timing_table(timings: list[ActionTiming], zh: bool = False) -> str:
     cols = ["observation", "transport", "inference", "line", "dispatch", "app_response", "feedback", "total"]
     short = ["obs", "net", "inf", "line", "disp", "app", "fb", "total"]
-    head = f"{'#':>5}  {'command':<34}" + "".join(f"{s:>7}" for s in short)
+    # "命令" is two double-width characters: 32 chars pad to the 34 display columns of "command".
+    title = "命令".ljust(32) if zh else "command".ljust(34)
+    head = f"{'#':>5}  {title}" + "".join(f"{s:>7}" for s in short)
     rows = [head, "-" * len(head)]
     for t in timings:
         c = t.clocks()

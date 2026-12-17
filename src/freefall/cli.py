@@ -13,7 +13,7 @@ from contextlib import aclosing
 from pathlib import Path
 from typing import TextIO
 
-from . import __version__
+from . import __version__, cli_i18n
 from .config import Config, ConfigError, load_config, split_spec
 
 DEFAULT_PING_MODELS = {
@@ -184,6 +184,7 @@ async def _ping(spec: str, cfg: Config) -> tuple[bool, str]:
     from .providers import get_provider
     from .providers.base import Message
 
+    zh = cli_i18n.zh_for(cfg)
     try:
         p = get_provider(spec, cfg)
         t0 = time.perf_counter()
@@ -195,9 +196,17 @@ async def _ping(spec: str, cfg: Config) -> tuple[bool, str]:
             text += chunk
         total = (time.perf_counter() - t0) * 1000
         if not text.strip():
-            return False, "FAIL no text returned within the 20-token ping limit"
+            return False, (
+                "失败：20 个 token 的测试限额内没有返回文本"
+                if zh
+                else "FAIL no text returned within the 20-token ping limit"
+            )
+        if zh:
+            return True, f"成功  首 token {first or 0:.0f} ms，总计 {total:.0f} ms，回复 {text.strip()[:20]!r}"
         return True, f"ok  first token {first or 0:.0f} ms, total {total:.0f} ms, reply {text.strip()[:20]!r}"
     except Exception as exc:
+        if zh:
+            return False, f"失败：{type(exc).__name__}: {str(exc)[:160]}"
         return False, f"FAIL {type(exc).__name__}: {str(exc)[:160]}"
 
 
@@ -328,35 +337,64 @@ def app_selection(run=_run_quiet) -> tuple[str | None, bool | None]:
 
 def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bool | None) -> list[str]:
     """Plain words: the selected model, and whether its key is available. Never a key value."""
+    zh = cli_i18n.zh_for(cfg)
     lines = []
     key_vendor = _key_vendor(cfg.provider)
     if key_vendor is None:
-        lines.append(f"Selected model: {cfg.provider} (needs no key)")
-    else:
-        env = " or ".join(cfg.key_envs.get(key_vendor, [])) or f"a {key_vendor} key"
-        src = cfg.api_key_source(key_vendor)
         lines.append(
-            f"Selected model: {cfg.provider}. Its key {env} is available here (from ${src})."
-            if src
-            else f"Selected model: {cfg.provider}. FAIL: its key {env} is NOT set in this terminal, so every "
-            "request to a brain started here fails."
+            f"当前模型：{cfg.provider}（不需要密钥）" if zh else f"Selected model: {cfg.provider} (needs no key)"
         )
+    else:
+        src = cfg.api_key_source(key_vendor)
+        if zh:
+            env = " 或 ".join(cfg.key_envs.get(key_vendor, [])) or f"{key_vendor} 的密钥"
+            lines.append(
+                f"当前模型：{cfg.provider}。它的密钥 {env} 可用（来自 ${src}）。"
+                if src
+                else f"当前模型：{cfg.provider}。失败：本终端没有设置它的密钥 {env}，在这里启动的大脑发出的所有请求都会失败。"
+            )
+        else:
+            env = " or ".join(cfg.key_envs.get(key_vendor, [])) or f"a {key_vendor} key"
+            lines.append(
+                f"Selected model: {cfg.provider}. Its key {env} is available here (from ${src})."
+                if src
+                else f"Selected model: {cfg.provider}. FAIL: its key {env} is NOT set in this terminal, so every "
+                "request to a brain started here fails."
+            )
     if app_provider:
         account = KEY_ENV_FOR.get(APP_PROVIDERS.get(app_provider.lower(), ""))
         if account is None:
-            lines.append(f"Freefall.app uses {app_provider}, which needs no key.")
+            lines.append(
+                f"Freefall.app 使用 {app_provider}，不需要密钥。"
+                if zh
+                else f"Freefall.app uses {app_provider}, which needs no key."
+            )
         elif app_key_saved:
             lines.append(
-                f"Freefall.app uses {app_provider}. Its key {account} is saved in the Keychain and goes "
-                "only to the brain the app starts. A brain you start here reads this terminal instead."
+                f"Freefall.app 使用 {app_provider}。它的密钥 {account} 已保存在钥匙串中，只会传给应用启动的大脑；"
+                "你在这里启动的大脑读取的是本终端的环境。"
+                if zh
+                else (
+                    f"Freefall.app uses {app_provider}. Its key {account} is saved in the Keychain and goes "
+                    "only to the brain the app starts. A brain you start here reads this terminal instead."
+                )
             )
         elif app_key_saved is False:
             lines.append(
-                f"FAIL: Freefall.app uses {app_provider}, but no {account} is saved in the app yet, so every "
-                "request in the app fails. Paste it in Freefall > Settings > Models."
+                f"失败：Freefall.app 使用 {app_provider}，但应用里还没有保存 {account}，应用内的所有请求都会失败。"
+                "请到 Freefall > 设置 > 模型 中粘贴密钥。"
+                if zh
+                else (
+                    f"FAIL: Freefall.app uses {app_provider}, but no {account} is saved in the app yet, so every "
+                    "request in the app fails. Paste it in Freefall > Settings > Models."
+                )
             )
         else:
-            lines.append(f"Freefall.app uses {app_provider}; could not check the Keychain for {account}.")
+            lines.append(
+                f"Freefall.app 使用 {app_provider}；无法检查钥匙串中是否有 {account}。"
+                if zh
+                else f"Freefall.app uses {app_provider}; could not check the Keychain for {account}."
+            )
     return lines
 
 
@@ -403,17 +441,34 @@ def doctor_fixes(
     its key is saved. A keyed provider with no key fails every request, so it
     is always a fix, never "All good"."""
     fixes: list[str] = []
+    zh = cli_i18n.zh_for(cfg)
+    if zh and host_app == "your terminal app":
+        host_app = "你的终端应用"
     for name, status, _why in perms:
         if name == "Microphone":
             if status == "DENIED":
                 fixes.append(
-                    f"Microphone is blocked for {host_app}. Only needed for --voice. Turn it on in "
-                    "System Settings > Privacy & Security > Microphone, then restart the app."
+                    f"{host_app} 的麦克风权限被拒绝。只有 --voice 才需要它。请到 系统设置 > 隐私与安全性 > 麦克风 "
+                    "中打开，然后重启应用。"
+                    if zh
+                    else (
+                        f"Microphone is blocked for {host_app}. Only needed for --voice. Turn it on in "
+                        "System Settings > Privacy & Security > Microphone, then restart the app."
+                    )
                 )
             continue
         if status == "ok" or name not in PERM_PANES:
             continue
         pane, label, effect = PERM_PANES[name]
+        if zh:
+            name_zh, _, _ = cli_i18n.perm_row(name, status, "")
+            label_zh, effect_zh = cli_i18n.perm_panel(name)
+            fixes.append(
+                f"{name_zh} 未开启，{effect_zh}请在 系统设置 > 隐私与安全性 > {label_zh} 中打开 "
+                f"{host_app}，然后退出并重新打开它。快捷方式："
+                f"open 'x-apple.systempreferences:com.apple.preference.security?{pane}'"
+            )
+            continue
         fixes.append(
             f"{name} is off, so {effect} Open System Settings > Privacy & Security > {label}, turn on "
             f"{host_app}, then quit and reopen it. Shortcut: "
@@ -423,52 +478,88 @@ def doctor_fixes(
     usable = bool(key_vendors) or bool(local_up)
     if not usable and sys.platform == "win32":
         fixes.append(
-            "No model is reachable. Set $env:OPENROUTER_API_KEY in PowerShell or start Ollama. "
-            "For an offline demo run freefall run --provider fake:demo --text hi"
+            "无法连接到任何模型。请在 PowerShell 中设置 $env:DEEPSEEK_API_KEY，或启动 Ollama。想离线演示可运行 "
+            "freefall run --provider fake:demo --text hi"
+            if zh
+            else (
+                "No model is reachable. Set $env:OPENROUTER_API_KEY in PowerShell or start Ollama. "
+                "For an offline demo run freefall run --provider fake:demo --text hi"
+            )
         )
     elif not usable:
         fixes.append(
-            "No model is reachable: no API key in the environment and no local server running. Pick one: "
-            "export OPENROUTER_API_KEY=... (one key, many models), start Ollama (ollama serve), or "
-            "use your ChatGPT plan: install the Codex CLI, run codex login, then --provider chatgpt:. "
-            "Using the app instead? Paste the key in Freefall.app > Settings > Models; the app hands it "
-            "only to the brain it starts, not to this terminal. To try it with no model at all: "
-            "freefall run --provider fake:demo --text hi"
+            "无法连接到任何模型：环境中没有可用的 API 密钥，也没有正在运行的本地服务。请任选一种：设置 "
+            "DEEPSEEK_API_KEY=...（一个密钥即可使用 DeepSeek 模型）；启动 Ollama（ollama serve）；或使用你的 "
+            "ChatGPT 套餐：安装 Codex CLI，运行 codex login，再使用 --provider chatgpt:。如果你用的是 "
+            "Freefall.app：在 Freefall.app > 设置 > 模型 中粘贴密钥；应用只会把密钥交给它自己启动的大脑，"
+            "不会交给本终端。想完全不接模型先试试：freefall run --provider fake:demo --text hi"
+            if zh
+            else (
+                "No model is reachable: no API key in the environment and no local server running. Pick one: "
+                "export OPENROUTER_API_KEY=... (one key, many models), start Ollama (ollama serve), or "
+                "use your ChatGPT plan: install the Codex CLI, run codex login, then --provider chatgpt:. "
+                "Using the app instead? Paste the key in Freefall.app > Settings > Models; the app hands it "
+                "only to the brain it starts, not to this terminal. To try it with no model at all: "
+                "freefall run --provider fake:demo --text hi"
+            )
         )
     elif not _vendor_has_key(cfg, cfg.provider):
         # The key's vendor, not the spec's: claude:... and openai-responses:...
         # need the Anthropic and OpenAI keys the app's providers use.
         key_vendor = _key_vendor(cfg.provider) or vendor
-        env = KEY_ENV_FOR.get(key_vendor, f"the {key_vendor} key")
         alt = next((DEFAULT_PING_MODELS[v] for v in DEFAULT_PING_MODELS if v in key_vendors), None)
-        hint = f", or use a model you have a key for: --provider {alt}" if alt else ""
-        fix = f"The configured model {cfg.provider} needs {env}, which is not set. Set {env} in your environment{hint}."
         app_name = app[0]
-        if app_name and APP_PROVIDERS.get(app_name.lower()) != key_vendor:
-            fix += f" This is only for a brain you start in this terminal: Freefall.app uses {app_name}."
-        fixes.append(fix)
+        if zh:
+            env = KEY_ENV_FOR.get(key_vendor, f"{key_vendor} 的密钥")
+            hint = f"，或改用你有密钥的模型：--provider {alt}" if alt else ""
+            fix = f"当前配置的模型 {cfg.provider} 需要 {env}，但环境中没有设置。请在环境中设置 {env}{hint}。"
+            if app_name and APP_PROVIDERS.get(app_name.lower()) != key_vendor:
+                fix += f" 这只影响你在本终端启动的大脑：Freefall.app 使用的是 {app_name}。"
+            fixes.append(fix)
+        else:
+            env = KEY_ENV_FOR.get(key_vendor, f"the {key_vendor} key")
+            hint = f", or use a model you have a key for: --provider {alt}" if alt else ""
+            fix = f"The configured model {cfg.provider} needs {env}, which is not set. Set {env} in your environment{hint}."
+            if app_name and APP_PROVIDERS.get(app_name.lower()) != key_vendor:
+                fix += f" This is only for a brain you start in this terminal: Freefall.app uses {app_name}."
+            fixes.append(fix)
     elif vendor in LOCAL_SERVERS and vendor not in local_up:
         name, start = LOCAL_SERVERS[vendor]
         try:
-            where = f" at {cfg.base_url(vendor)}"
+            url = cfg.base_url(vendor)
         except ValueError:
-            where = ""
+            url = None
         alt = next((f"--provider {v}:<model>" for v in LOCAL_SERVERS if v in local_up), None)
         alt = alt or next(
             (f"--provider {DEFAULT_PING_MODELS[v]}" for v in DEFAULT_PING_MODELS if v in key_vendors), None
         )
-        hint = f", or use a model that is ready: {alt}" if alt else ""
-        fixes.append(
-            f"The configured model {cfg.provider} runs on {name}, which is not serving any model{where}. "
-            f"Start it ({start}) and load a model{hint}."
-        )
+        if zh:
+            where_zh = f"（{url}）" if url else ""
+            start_zh = {"start the server in LM Studio": "在 LM Studio 中启动服务"}.get(start, start)
+            hint = f"，或改用已就绪的模型：{alt}" if alt else ""
+            fixes.append(
+                f"当前配置的模型 {cfg.provider} 运行在 {name} 上，但它没有提供任何模型{where_zh}。"
+                f"请启动它（{start_zh}）并加载一个模型{hint}。"
+            )
+        else:
+            where = f" at {url}" if url else ""
+            hint = f", or use a model that is ready: {alt}" if alt else ""
+            fixes.append(
+                f"The configured model {cfg.provider} runs on {name}, which is not serving any model{where}. "
+                f"Start it ({start}) and load a model{hint}."
+            )
     app_name, app_key_saved = app
     app_account = KEY_ENV_FOR.get(APP_PROVIDERS.get((app_name or "").lower(), ""))
     if app_name and app_account and app_key_saved is False:
         fixes.append(
-            f"Freefall.app uses {app_name}, which needs {app_account}, but none is saved in the app, so "
-            f"every request in the app fails. Paste the key in Freefall > Settings > Models, or pick "
-            "Local there to use Ollama on this Mac with no key."
+            f"Freefall.app 使用 {app_name}，它需要 {app_account}，但应用里还没有保存，应用内的所有请求都会失败。"
+            "请到 Freefall > 设置 > 模型 中粘贴密钥，或在那里选择“本地”来免密钥使用本机的 Ollama。"
+            if zh
+            else (
+                f"Freefall.app uses {app_name}, which needs {app_account}, but none is saved in the app, so "
+                f"every request in the app fails. Paste the key in Freefall > Settings > Models, or pick "
+                "Local there to use Ollama on this Mac with no key."
+            )
         )
     return fixes
 
@@ -478,16 +569,29 @@ def doctor_notes(cfg: Config) -> list[str]:
     notes = []
     if not _vendor_has_key(cfg, cfg.decider):
         notes.append(
-            f"The safety checker {cfg.decider} has no key, so Freefall uses the offline 'local' checker. "
-            "That works; set OPENAI_API_KEY for a smarter one."
+            f"安全检查器 {cfg.decider} 没有密钥，因此 Freefall 使用离线的 'local' 检查器。"
+            "它可以正常工作；想要更聪明的检查器可设置 OPENAI_API_KEY。"
+            if cli_i18n.zh_for(cfg)
+            else (
+                f"The safety checker {cfg.decider} has no key, so Freefall uses the offline 'local' checker. "
+                "That works; set OPENAI_API_KEY for a smarter one."
+            )
         )
     return notes
 
 
 def pointer_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     """(status line, fix or None) for the pointer lane. Sends no frames."""
+    zh = cli_i18n.zh_for(cfg)
     if not cfg.pointer or cfg.pointer.strip().lower() in ("off", "none"):
-        return "off (optional: FREEFALL_POINTER=dexter and FREEFALL_DEXTER_URL=ws://host:port/ws)", None
+        return (
+            (
+                "关闭（可选：设置 FREEFALL_POINTER=dexter 和 FREEFALL_DEXTER_URL=ws://host:port/ws）"
+                if zh
+                else "off (optional: FREEFALL_POINTER=dexter and FREEFALL_DEXTER_URL=ws://host:port/ws)"
+            ),
+            None,
+        )
     from .point import PointerError, pointer_url
     from .point.dexter import cleartext_remote
     from .point.dexter import probe as dexter_probe
@@ -495,15 +599,29 @@ def pointer_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     try:
         url = pointer_url(cfg.pointer, cfg)
     except PointerError as exc:
-        return f"MISCONFIGURED: {exc}", f"The pointer lane is on but {exc}."
+        return (
+            f"配置错误：{exc}" if zh else f"MISCONFIGURED: {exc}",
+            f"指针通道已开启，但 {exc}。" if zh else f"The pointer lane is on but {exc}.",
+        )
     try:
         status = asyncio.run((probe or dexter_probe)(url, cfg.api_key("dexter")))
     except PointerError as exc:
+        if zh:
+            return f"无法连接：{exc}", (
+                f"指针通道已开启，但 {url} 上没有 dexter-server 响应。请启动一个（在 Mac 上："
+                "dexter-server serve --host 127.0.0.1 --port 8770 --device mlx），修正 FREEFALL_DEXTER_URL，"
+                "或取消 FREEFALL_POINTER。"
+            )
         return f"NOT REACHABLE: {exc}", (
             f"The pointer lane is on but no dexter-server answers at {url}. Start one (on a Mac: "
             "dexter-server serve --host 127.0.0.1 --port 8770 --device mlx), fix FREEFALL_DEXTER_URL, "
             "or unset FREEFALL_POINTER."
         )
+    if zh:
+        line = f"{url} 正常，{status}"
+        if cleartext_remote(url):
+            line += "（警告：对另一台主机使用 ws:// 会以明文发送应用画面，请改用 wss:// 或 SSH 隧道）"
+        return line + "。只有带目标应用的客户端才会传输画面。", None
     line = f"{url} ok, {status}"
     if cleartext_remote(url):
         line += " (WARNING: ws:// to another host sends app frames unencrypted; use wss:// or an SSH tunnel)"
@@ -520,43 +638,88 @@ def voice_check(cfg: Config, probe=None) -> tuple[str, str | None]:
     from .audio import local_speech
     from .audio.stt import LOCAL_VENDOR, language_name, probe_local
 
+    zh = cli_i18n.zh_for(cfg)
     vendor, _ = split_spec(cfg.stt)
-    lang = f", language {language_name(cfg.stt_language)}" if cfg.stt_language else ", language auto"
+    if cfg.stt_language:
+        name = cli_i18n.language_label(cfg.stt_language) if zh else language_name(cfg.stt_language)
+        lang = f"，语言 {name}" if zh else f", language {name}"
+    else:
+        lang = "，语言自动" if zh else ", language auto"
     if vendor == "fake":
-        return f"{cfg.stt} (scripted, no audio is sent anywhere){lang}", None
+        return (
+            (
+                f"{cfg.stt}（脚本模拟，不会把音频发送到任何地方）{lang}"
+                if zh
+                else f"{cfg.stt} (scripted, no audio is sent anywhere){lang}"
+            ),
+            None,
+        )
     if vendor == "off":
         # Not a problem to fix: typing works, and no audio goes anywhere.
         return (
-            "off (your model runs on this computer; pick a speech model here with --stt parakeet:v3 "
-            "or Settings > Voice, or set stt to choose a hosted one)",
+            (
+                "关闭（你的模型在本机运行；可用 --stt parakeet:v3 或“设置 > 语音”在本机选择语音模型，"
+                "或设置 stt 选用云端语音模型）"
+                if zh
+                else (
+                    "off (your model runs on this computer; pick a speech model here with --stt parakeet:v3 "
+                    "or Settings > Voice, or set stt to choose a hosted one)"
+                )
+            ),
             None,
         )
     if local_speech.is_local(cfg.stt):
         # Built-in on-device model: check the runtime and the weights, nothing is sent.
         issue = local_speech.problem(cfg.stt)
+        if zh:
+            status = "就绪" if issue is None else "未就绪"
+            return f"{cfg.stt}，音频留在本机：{status}{lang}", issue
         status = "ready" if issue is None else "not ready"
         return f"{cfg.stt}, audio stays on this device: {status}{lang}", issue
     if vendor != LOCAL_VENDOR:
-        where = "sent to " + (cfg.base_url(vendor) or vendor)
         key = _key_vendor(cfg.stt)
         missing = key is not None and cfg.api_key(key) is None
-        line = f"{cfg.stt}, audio is {where}{lang}" + (" (key missing)" if missing else "")
+        if zh:
+            where = cfg.base_url(vendor) or vendor
+            line = f"{cfg.stt}，音频将发送到 {where}{lang}" + ("（缺少密钥）" if missing else "")
+        else:
+            where = "sent to " + (cfg.base_url(vendor) or vendor)
+            line = f"{cfg.stt}, audio is {where}{lang}" + (" (key missing)" if missing else "")
         fix = None
         if missing:
-            fix = (
-                f"Voice uses {cfg.stt}, which needs {KEY_ENV_FOR.get(key, 'a ' + key + ' key')}. Set it, or keep "
-                "the voice on this Mac with a local Whisper server: --stt whisper-local (README: Voice that stays on your Mac)."
-            )
+            if zh:
+                fix = (
+                    f"语音使用 {cfg.stt}，需要 {KEY_ENV_FOR.get(key, f'一个 {key} 密钥')}。请设置它，或用本机 "
+                    "Whisper 服务把语音留在本机：--stt whisper-local（README：Voice that stays on your Mac）。"
+                )
+            else:
+                fix = (
+                    f"Voice uses {cfg.stt}, which needs {KEY_ENV_FOR.get(key, 'a ' + key + ' key')}. Set it, or keep "
+                    "the voice on this Mac with a local Whisper server: --stt whisper-local (README: Voice that stays on your Mac)."
+                )
         return line, fix
     base = cfg.base_url_unchecked(LOCAL_VENDOR)
     status = asyncio.run((probe or probe_local)(base))
-    line = f"{cfg.stt}, audio stays on this Mac: {status}{lang}"
+    if zh:
+        line = f"{cfg.stt}，音频留在本机：{cli_i18n.local_probe(status)}{lang}"
+    else:
+        line = f"{cfg.stt}, audio stays on this Mac: {status}{lang}"
     if status.startswith("answers"):
         return line, None
     if status.startswith("REFUSED"):
+        if zh:
+            return line, (
+                f"本地语音转文字地址不在本机（{base}）。请设置 "
+                "FREEFALL_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:8178/v1。"
+            )
         return line, (
             f"The local speech-to-text URL is not on this Mac ({base}). Set "
             "FREEFALL_WHISPER_LOCAL_BASE_URL=http://127.0.0.1:8178/v1."
+        )
+    if zh:
+        return line, (
+            f"语音设置为留在本机，但 {base} 上没有本地 Whisper 服务响应。"
+            f"请启动一个（README：Voice that stays on your Mac）：{LOCAL_STT_START}"
         )
     return line, (
         f"Voice is set to stay on this Mac, but no local Whisper server answers at {base}. "
@@ -570,18 +733,44 @@ def chatgpt_plan_check(cfg: Config, find=None, status=None) -> tuple[str, str | 
     CLI's own output, and Codex's credential files are never opened."""
     from .providers import chatgpt
 
+    zh = cli_i18n.zh_for(cfg)
     codex = (find or chatgpt.find_codex)(cfg)
     selected = split_spec(cfg.provider)[0] in ("chatgpt", "codex")
     if not codex:
         if chatgpt.ownership_issue():
-            line = "Codex CLI lookup skipped (file ownership checks unavailable on this platform)"
-            fix = "Freefall cannot verify Codex CLI file ownership. Choose another provider."
+            line = (
+                "已跳过 Codex CLI 查找（此平台无法检查文件归属）"
+                if zh
+                else "Codex CLI lookup skipped (file ownership checks unavailable on this platform)"
+            )
+            fix = (
+                "Freefall 无法验证 Codex CLI 的文件归属。请选择其他模型服务商。"
+                if zh
+                else "Freefall cannot verify Codex CLI file ownership. Choose another provider."
+            )
             return line, fix if selected else None
+        if zh:
+            return (
+                "未找到 Codex CLI（可选：让 Freefall 使用你的 ChatGPT 套餐，provider 写 chatgpt:）",
+                cli_i18n.CODEX_INSTALL_HINT if selected else None,
+            )
         return (
             "Codex CLI not found (optional: lets Freefall use your ChatGPT plan, provider chatgpt:)",
             chatgpt.INSTALL_HINT if selected else None,
         )
     state = (status or chatgpt.login_status)(codex)
+    if zh:
+        words = {
+            "chatgpt": "已登录 ChatGPT",
+            "api-key": "已用 API 密钥登录（不是 ChatGPT 套餐）",
+            "signed-out": "未登录",
+            "unknown": "登录状态未知",
+        }[state]
+        line = f"Codex CLI 位于 {codex}，{words}" + ("；已选用" if selected else "；用 --provider chatgpt: 启用")
+        fix = None
+        if selected and state in ("signed-out", "unknown"):
+            fix = f"已选用 ChatGPT 套餐，但 Codex CLI {words}。{cli_i18n.CODEX_SIGN_IN_HINT}"
+        return line, fix
     words = {
         "chatgpt": "signed in with ChatGPT",
         "api-key": "signed in with an API key (not a ChatGPT plan)",
@@ -613,26 +802,42 @@ def _port_open(host: str, port: int) -> bool:
 
 def cmd_doctor(args) -> int:
     cfg = _config_from_args(args)
+    zh = cli_i18n.zh_for(cfg)
     print(f"freefall {__version__} doctor\n")
-    print("Permissions (granted to the app that runs this terminal):")
+    print("权限（授予运行本终端的应用）：" if zh else "Permissions (granted to the app that runs this terminal):")
     perms = _perm_checks()
     for name, status, why in perms:
-        print(f"  {name:<17} {status:<14} {why}")
+        if zh:
+            name_zh, status_zh, why_zh = cli_i18n.perm_row(name, status, why)
+            print(f"  {name_zh}  {status_zh}" + (f"  {why_zh}" if why_zh else ""))
+        else:
+            print(f"  {name:<17} {status:<14} {why}")
     try:
         from .capture.displays import cursor_position, list_displays
 
-        print("\nDisplays:")
+        print("\n显示器：" if zh else "\nDisplays:")
         unit = "px" if sys.platform == "win32" else "pt"
         for d in list_displays():
-            main = " main" if d.is_main else ""
-            print(
-                f"  id {d.display_id}{main}: origin ({d.x:.0f},{d.y:.0f}) {d.width_pt:.0f}x{d.height_pt:.0f} {unit} @{d.scale:g}x"
-            )
+            if zh:
+                main = "（主屏）" if d.is_main else ""
+                print(
+                    f"  显示器 {d.display_id}{main}：原点 ({d.x:.0f},{d.y:.0f})，"
+                    f"{d.width_pt:.0f}x{d.height_pt:.0f} {unit} @{d.scale:g}x"
+                )
+            else:
+                main = " main" if d.is_main else ""
+                print(
+                    f"  id {d.display_id}{main}: origin ({d.x:.0f},{d.y:.0f}) {d.width_pt:.0f}x{d.height_pt:.0f} {unit} @{d.scale:g}x"
+                )
         cx, cy = cursor_position()
-        print(f"  cursor at ({cx:.0f},{cy:.0f})")
+        print(f"  光标位于 ({cx:.0f},{cy:.0f})" if zh else f"  cursor at ({cx:.0f},{cy:.0f})")
     except Exception as exc:
-        print(f"\nDisplays: error {exc}")
-    print("\nProvider keys (env var names only, values never printed):")
+        print(f"\n显示器：出错 {exc}" if zh else f"\nDisplays: error {exc}")
+    print(
+        "\n模型厂商密钥（只显示环境变量名，绝不打印密钥内容）："
+        if zh
+        else "\nProvider keys (env var names only, values never printed):"
+    )
     for vendor in (
         "openai",
         "anthropic",
@@ -645,25 +850,44 @@ def cmd_doctor(args) -> int:
         "deepgram",
     ):
         src = cfg.api_key_source(vendor)
-        status = f"found in ${src}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
+        if zh:
+            status = f"已找到（${src}）" if src else "未设置（" + " | ".join(cfg.key_envs.get(vendor, [])) + "）"
+        else:
+            status = f"found in ${src}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
         print(f"  {vendor:<18} {status}")
-    print("\nLocal OpenAI-compatible servers:")
+    print("\n本地 OpenAI 兼容服务：" if zh else "\nLocal OpenAI-compatible servers:")
     local = asyncio.run(_local_servers(cfg))
     for vendor, status in local:
-        print(f"  {vendor:<18} {status}")
-    print(f"\nConfigured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}")
+        print(f"  {vendor:<18} {cli_i18n.local_status(status) if zh else status}")
+    print(
+        f"\n当前配置：provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}"
+        if zh
+        else f"\nConfigured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}"
+    )
     selection = (None, None) if sys.platform == "win32" else app_selection()
     for line in selected_key_report(cfg, *selection):
         print(line)
     brain_up = _port_open("127.0.0.1", 8765)
-    if sys.platform == "win32":
-        how = "start with freefall serve"
+    if zh:
+        how = (
+            "用 freefall serve 启动"
+            if sys.platform == "win32"
+            else "Freefall.app 会自动启动一个；手动启动：freefall serve"
+        )
+        print("本机大脑 127.0.0.1:8765：" + ("运行中" if brain_up else f"未运行（{how}）"))
     else:
-        how = "Freefall.app starts one by itself; by hand: freefall serve"
-    print("Brain on 127.0.0.1:8765: " + ("running" if brain_up else f"not running ({how})"))
+        if sys.platform == "win32":
+            how = "start with freefall serve"
+        else:
+            how = "Freefall.app starts one by itself; by hand: freefall serve"
+        print("Brain on 127.0.0.1:8765: " + ("running" if brain_up else f"not running ({how})"))
     failed_pings = []
     if args.ping:
-        print("\nPing (tiny text requests, provider charges may apply):")
+        print(
+            "\n连通测试（发送极小的文本请求，厂商可能计费）："
+            if zh
+            else "\nPing (tiny text requests, provider charges may apply):"
+        )
         specs = args.ping_spec or _ping_specs(cfg)
         for spec in specs:
             ok, message = asyncio.run(_ping(spec, cfg))
@@ -671,21 +895,29 @@ def cmd_doctor(args) -> int:
             if not ok:
                 failed_pings.append(spec)
     point_line, point_fix = pointer_check(cfg)
-    print(f"Pointer lane: {point_line}")
+    print(f"指针通道：{point_line}" if zh else f"Pointer lane: {point_line}")
     voice_line, voice_fix = voice_check(cfg)
-    print(f"Voice (speech-to-text): {voice_line}")
+    print(f"语音（语音转文字）：{voice_line}" if zh else f"Voice (speech-to-text): {voice_line}")
     plan_line, plan_fix = chatgpt_plan_check(cfg)
-    print(f"ChatGPT plan: {plan_line}")
-    print("Agent CLIs signed in on this Mac (their own status command only):")
+    print(f"ChatGPT 套餐：{plan_line}" if zh else f"ChatGPT plan: {plan_line}")
+    print(
+        "本机已登录的 Agent CLI（只运行它们自己的状态命令）："
+        if zh
+        else "Agent CLIs signed in on this Mac (their own status command only):"
+    )
     for line in agent_accounts_check():
-        print(f"  {line}")
+        print(f"  {cli_i18n.accounts_line(line) if zh else line}")
     keys = {v for v in KEY_ENV_FOR if cfg.api_key(v)}
     up = _local_up(local)
-    if "signed in with ChatGPT" in plan_line:
+    if "signed in with ChatGPT" in plan_line or "已登录 ChatGPT" in plan_line:
         up.add("chatgpt")  # the user's ChatGPT plan is a usable model with no key
     fixes = doctor_fixes(perms, keys, up, cfg, _host_app(), selection)
     if failed_pings:
-        fixes.append(f"Check the ping results above for {', '.join(failed_pings)}. Verify the model name and access.")
+        fixes.append(
+            f"请检查上面 {', '.join(failed_pings)} 的测试结果，确认模型名称和访问权限。"
+            if zh
+            else f"Check the ping results above for {', '.join(failed_pings)}. Verify the model name and access."
+        )
     if point_fix:
         fixes.append(point_fix)
     if voice_fix:
@@ -693,11 +925,14 @@ def cmd_doctor(args) -> int:
     if plan_fix:
         fixes.append(plan_fix)
     for note in doctor_notes(cfg):
-        print(f"\nNote: {note}")
+        print(f"\n提示：{note}" if zh else f"\nNote: {note}")
     if not fixes:
-        print('\nAll good. Try a safe dry run: freefall run --text "open the Downloads folder"')
+        if zh:
+            print('\n一切正常。可以试一次安全的试运行：freefall run --text "打开下载文件夹"')
+        else:
+            print('\nAll good. Try a safe dry run: freefall run --text "open the Downloads folder"')
     else:
-        print(f"\nTo fix ({len(fixes)}):")
+        print(f"\n待修复（{len(fixes)}）：" if zh else f"\nTo fix ({len(fixes)}):")
         for i, fix in enumerate(fixes, 1):
             print(f"  {i}. {fix}")
     return 0
@@ -738,22 +973,35 @@ async def _run_async(args, cfg: Config) -> int:
     from .tasks import TaskStore
     from .telemetry import Telemetry
 
+    zh = cli_i18n.zh_for(cfg)
     live = bool(args.live)
     clock = SessionClock()
     out = Printer(clock)
     tele = Telemetry(cfg.runs_dir, clock)
-    mode = "LIVE" if live else "dry-run (nothing is injected)"
-    out(f"freefall {__version__} | mode={mode} | session {tele.session_id}")
+    if zh:
+        mode = "LIVE" if live else "试运行（不注入任何输入）"
+        out(f"freefall {__version__} | 模式={mode} | 会话 {tele.session_id}")
+    else:
+        mode = "LIVE" if live else "dry-run (nothing is injected)"
+        out(f"freefall {__version__} | mode={mode} | session {tele.session_id}")
 
     provider = get_provider(cfg.provider, cfg)
     for note in cfg.kept_local:
-        out(f"note: {note}")
+        out(f"提示：{note}" if zh else f"note: {note}")
     decider_spec = cfg.decider
     if not _vendor_has_key(cfg, decider_spec):
-        out(f"decider {decider_spec}: key missing, using offline 'local' decider")
+        out(
+            f"决策器 {decider_spec}：缺少密钥，改用离线的 'local' 决策器"
+            if zh
+            else f"decider {decider_spec}: key missing, using offline 'local' decider"
+        )
         decider_spec = "local"
     decider = get_decider(decider_spec, cfg)
-    out(f"provider={provider.name} decider={getattr(decider, 'name', decider_spec)}")
+    out(
+        f"模型={provider.name} 决策器={getattr(decider, 'name', decider_spec)}"
+        if zh
+        else f"provider={provider.name} decider={getattr(decider, 'name', decider_spec)}"
+    )
     tele.event(
         "session",
         version=__version__,
@@ -767,7 +1015,7 @@ async def _run_async(args, cfg: Config) -> int:
         display = pick_display(cfg.display)
         backend = make_backend(args.capture_backend, cfg.exclude_bundle_ids)
     except Exception as exc:
-        out(f"capture unavailable: {exc}")
+        out(f"无法获取屏幕捕获：{exc}" if zh else f"capture unavailable: {exc}")
         tele.close()
         return 2
     killswitch = KillSwitch()
@@ -794,10 +1042,16 @@ async def _run_async(args, cfg: Config) -> int:
         on_capture_lost=capture_lost,
     )
     unit = "px" if sys.platform == "win32" else "pt"
-    out(
-        f"capture: {backend.name} display {display.display_id} {display.width_pt:.0f}x{display.height_pt:.0f} {unit} "
-        f"@{display.scale:g}x, <= {cfg.max_edge} px, {cfg.fps:g} fps max, change-gated"
-    )
+    if zh:
+        out(
+            f"捕获：{backend.name} 显示器 {display.display_id} {display.width_pt:.0f}x{display.height_pt:.0f} "
+            f"{unit} @{display.scale:g}x，最大边 {cfg.max_edge} px，最高 {cfg.fps:g} fps，按变化门控"
+        )
+    else:
+        out(
+            f"capture: {backend.name} display {display.display_id} {display.width_pt:.0f}x{display.height_pt:.0f} {unit} "
+            f"@{display.scale:g}x, <= {cfg.max_edge} px, {cfg.fps:g} fps max, change-gated"
+        )
     capturer.start()
 
     gate = SafetyGate(
@@ -852,13 +1106,19 @@ async def _run_async(args, cfg: Config) -> int:
         monitor = UserInputMonitor(
             killswitch,
             on_user_input=on_user_input if live else None,
-            on_kill=lambda: loop.call_soon_threadsafe(out, "KILL SWITCH: Esc x2, stopping"),
+            on_kill=lambda: loop.call_soon_threadsafe(
+                out, "急停开关：连按两次 Esc，正在停止" if zh else "KILL SWITCH: Esc x2, stopping"
+            ),
         ).start()
         brain.user_idle = monitor.idle_for
         if monitor.error:
-            out(f"warning: {monitor.error}; Esc x2 and user-input interruption are OFF")
+            out(
+                f"警告：{monitor.error}；连按两次 Esc 和用户输入中断已失效"
+                if zh
+                else f"warning: {monitor.error}; Esc x2 and user-input interruption are OFF"
+            )
             if live:
-                out("refusing --live without the input monitor")
+                out("拒绝 --live：输入监控不可用" if zh else "refusing --live without the input monitor")
                 monitor.stop()
                 tasks.close()
                 tele.close()
@@ -866,10 +1126,13 @@ async def _run_async(args, cfg: Config) -> int:
                 capturer.stop()
                 return 2
         else:
-            out(
-                "input tap on: Esc twice within 1 s stops everything"
-                + ("; your input pauses the agent" if live else "")
-            )
+            if zh:
+                out("输入监控已开启：1 秒内连按两次 Esc 停止一切" + ("；你的输入会让智能体暂停" if live else ""))
+            else:
+                out(
+                    "input tap on: Esc twice within 1 s stops everything"
+                    + ("; your input pauses the agent" if live else "")
+                )
 
     task_text = args.text
     voice_task = None
@@ -881,30 +1144,47 @@ async def _run_async(args, cfg: Config) -> int:
                 task_text = await _voice_start(args, cfg, decider, brain, out)
             except TranscriptionFailed as exc:
                 out(
-                    f"speech-to-text failed: {exc}; check the speech-to-text service, its key and the network. Nothing to do"
+                    f"语音转文字失败：{exc}；请检查语音转文字服务、密钥和网络。本次没有执行任何操作"
+                    if zh
+                    else (
+                        f"speech-to-text failed: {exc}; check the speech-to-text service, its key and the network. "
+                        "Nothing to do"
+                    )
                 )
                 return 3
             except VoiceDecisionFailed:
                 out(
-                    "voice decision failed. Speech was transcribed, but the model could not tell "
-                    "whether you were addressing Freefall. Check --decider and try again."
+                    "语音意图判断失败。语音已转写，但模型无法判断你是否在对 Freefall 说话。请检查 --decider 后重试。"
+                    if zh
+                    else (
+                        "voice decision failed. Speech was transcribed, but the model could not tell "
+                        "whether you were addressing Freefall. Check --decider and try again."
+                    )
                 )
                 return 3
             except Exception as exc:
-                out(f"voice input unavailable: {exc}")
+                out(f"语音输入不可用：{exc}" if zh else f"voice input unavailable: {exc}")
                 return 2
             if task_text is None:
-                out("no utterance addressed to the agent; nothing to do")
+                out(
+                    "没有识别到对 Freefall 说的话，无需执行"
+                    if zh
+                    else "no utterance addressed to the agent; nothing to do"
+                )
                 return 1
             voice_task = brain._voice_task  # type: ignore[attr-defined]
         if not task_text:
-            out("nothing to do: pass --text or --voice/--voice-file")
+            out(
+                "没有任务：请传入 --text 或 --voice/--voice-file"
+                if zh
+                else "nothing to do: pass --text or --voice/--voice-file"
+            )
             return 2
         # The database outlives this process. A new request owns its notes,
         # even if a previous command left an unfinished task active.
         request = tasks.add(task_text, activate=True)
         brain.note_task_id = request.id
-        out(f"task: {task_text}")
+        out(f"任务：{task_text}" if zh else f"task: {task_text}")
         result = await brain.run(task_text)
     except KeyboardInterrupt:
         killswitch.trigger("Ctrl+C")
@@ -923,11 +1203,24 @@ async def _run_async(args, cfg: Config) -> int:
         await aclose_all()
 
     if result.status == "unverified":
+        if zh:
+            out(f"结果：未通过验证（{result.turns} 轮，{result.commands} 条命令）；模型声称：{result.summary}")
+            out(f"  原因：{result.error}")
+        else:
+            out(
+                f"result: unverified after {result.turns} turn(s), {result.commands} command(s); "
+                f"model claimed: {result.summary}"
+            )
+            out(f"  why: {result.error}")
+    elif zh:
+        from .i18n import done_note
+
+        summary = done_note(result.summary, True) if result.summary else ""
         out(
-            f"result: unverified after {result.turns} turn(s), {result.commands} command(s); "
-            f"model claimed: {result.summary}"
+            f"结果：{cli_i18n.result_status(result.status)}（{result.turns} 轮，{result.commands} 条命令）"
+            + (f"：{summary}" if summary else "")
+            + (f" [{result.error}]" if result.error else "")
         )
-        out(f"  why: {result.error}")
     else:
         out(
             f"result: {result.status} after {result.turns} turn(s), {result.commands} command(s)"
@@ -935,16 +1228,28 @@ async def _run_async(args, cfg: Config) -> int:
             + (f" [{result.error}]" if result.error else "")
         )
     print(
-        "\nPer-action clocks (ms): obs=observation net=transport inf=inference line=writing the line "
-        "disp=dispatch app=app response fb=feedback"
+        "\n各动作耗时（ms）：obs=观察 net=传输 inf=推理 line=写出命令 disp=派发 app=应用响应 fb=反馈"
+        if zh
+        else (
+            "\nPer-action clocks (ms): obs=observation net=transport inf=inference line=writing the line "
+            "disp=dispatch app=app response fb=feedback"
+        )
     )
-    print(timing_table(result.timings))
+    print(timing_table(result.timings, zh=zh))
     cs = capturer.stats
-    print(
-        f"\ncapture: {cs['grabs']} grabs, {cs['kept']} kept by change gate, last grab {cs['grab_ms']} ms, "
-        f"encode {cs['encode_ms']} ms" + (f", errors {cs['errors']} ({capturer.last_error})" if cs["errors"] else "")
-    )
-    print(f"log: {tele.path}")
+    if zh:
+        print(
+            f"\n捕获：抓取 {cs['grabs']} 次，变化门控保留 {cs['kept']} 次，上次抓取 {cs['grab_ms']} ms，"
+            f"编码 {cs['encode_ms']} ms"
+            + (f"，错误 {cs['errors']} 次（{capturer.last_error}）" if cs["errors"] else "")
+        )
+    else:
+        print(
+            f"\ncapture: {cs['grabs']} grabs, {cs['kept']} kept by change gate, last grab {cs['grab_ms']} ms, "
+            f"encode {cs['encode_ms']} ms"
+            + (f", errors {cs['errors']} ({capturer.last_error})" if cs["errors"] else "")
+        )
+    print(f"日志：{tele.path}" if zh else f"log: {tele.path}")
     tele.close()
     tasks.close()
     ok = {"done", "asked", "max_turns"} | ({"unverified"} if not live else set())  # dry-run cannot verify
@@ -959,20 +1264,33 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
     from .audio.voice import TranscriptionFailed, VoiceDecisionFailed
     from .audio.early import early_enabled
 
+    zh = cli_i18n.zh_for(cfg)
     if split_spec(cfg.stt)[0] == "off":
         # public #1220: refuse before recording anything.
         raise SystemExit(
-            f"speech-to-text: your model {cfg.provider} runs on this computer, so voice is not sent to a hosted "
-            "service. Pass --stt with a speech model on this computer (parakeet:v3) or the hosted one you want."
+            (
+                f"语音转文字：你的模型 {cfg.provider} 在本机运行，因此语音不会发送到云端服务。"
+                "请用 --stt 指定本机语音模型（parakeet:v3）或你想用的云端语音模型。"
+                if zh
+                else (
+                    f"speech-to-text: your model {cfg.provider} runs on this computer, so voice is not sent to a hosted "
+                    "service. Pass --stt with a speech model on this computer (parakeet:v3) or the hosted one you want."
+                )
+            )
         )
     try:
         stt = make_stt(cfg.stt, cfg)
     except ValueError as exc:  # unknown spec, or a local STT URL that is not loopback
-        raise SystemExit(f"speech-to-text: {exc}") from None
+        raise SystemExit(f"语音转文字：{exc}" if zh else f"speech-to-text: {exc}") from None
     if missing_key(stt):
         # Listening without a key turns every utterance into a failure that a
         # live microphone never reports: refuse before recording anything.
         vendor = split_spec(stt.name)[0]
+        if zh:
+            raise SystemExit(
+                f"语音转文字 {stt.name} 没有密钥，因此没有录制任何内容。请设置 "
+                f"{KEY_ENV_FOR.get(vendor, f'一个 {vendor} 密钥')}，换一个 --stt，或运行 freefall doctor。"
+            )
         raise SystemExit(
             f"No key for speech to text {stt.name}, so nothing was recorded. Set "
             f"{KEY_ENV_FOR.get(vendor, 'an API key for ' + vendor)}, pick another --stt, or run freefall doctor."
@@ -980,13 +1298,13 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
     first: asyncio.Future = asyncio.get_running_loop().create_future()
 
     def on_intent(text: str) -> None:
-        out(f"voice intent: {text!r}")
+        out(f"语音意图：{text!r}" if zh else f"voice intent: {text!r}")
         brain.task_from_partial = True
         if not first.done():
             first.set_result(text)
 
     def on_final(text: str) -> None:
-        out(f"voice final: {text!r}")
+        out(f"语音（最终）：{text!r}" if zh else f"voice final: {text!r}")
         brain.add_utterance(text)
 
     pipe = VoicePipeline(
@@ -998,7 +1316,10 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
         early=early_enabled(cfg),
     )
     source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
-    out(f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD -> {stt.name}")
+    if zh:
+        out(f"语音：{'文件 ' + args.voice_file if args.voice_file else '麦克风'} → VAD → {stt.name}")
+    else:
+        out(f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD -> {stt.name}")
 
     async def mic_with_feedback():
         # A microphone has no end of file. Report each kind of final failure
@@ -1009,12 +1330,20 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
             if first.done():
                 continue
             if not warned_stt and pipe.stt_failures:
-                out(f"speech-to-text failed ({pipe.stt_failures[-1]}). Check --stt. Still listening.")
+                out(
+                    f"语音转文字失败（{pipe.stt_failures[-1]}）。请检查 --stt。仍在聆听。"
+                    if zh
+                    else f"speech-to-text failed ({pipe.stt_failures[-1]}). Check --stt. Still listening."
+                )
                 warned_stt = True
             if not warned_decision and pipe.had_final_decision_failure:
                 out(
-                    "voice decision failed. Freefall could not tell if you were addressing it. "
-                    "Check --decider. Still listening."
+                    "语音意图判断失败。Freefall 无法判断你是否在对它说话。请检查 --decider。仍在聆听。"
+                    if zh
+                    else (
+                        "voice decision failed. Freefall could not tell if you were addressing it. "
+                        "Check --decider. Still listening."
+                    )
                 )
                 warned_decision = True
 
@@ -1029,18 +1358,18 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
             if not first.done():
                 first.set_exception(exc)
             elif not first.cancelled():
-                out(f"voice input stopped: {exc}")
+                out(f"语音输入已停止：{exc}" if zh else f"voice input stopped: {exc}")
         else:
             if not first.done():
                 if pipe.stt_failures:
                     # Speech was heard and could not be transcribed: not the
                     # same as silence (public issue #166).
                     n, reasons = len(pipe.stt_failures), ", ".join(dict.fromkeys(pipe.stt_failures))
-                    first.set_exception(
-                        TranscriptionFailed(
-                            f"{stt.name} could not transcribe {n} utterance{'s' if n > 1 else ''} ({reasons})"
-                        )
-                    )
+                    if zh:
+                        failure = f"{stt.name} 无法转写 {n} 段语音（{reasons}）"
+                    else:
+                        failure = f"{stt.name} could not transcribe {n} utterance{'s' if n > 1 else ''} ({reasons})"
+                    first.set_exception(TranscriptionFailed(failure))
                 elif pipe.had_final_decision_failure:
                     first.set_exception(VoiceDecisionFailed())
                 else:
@@ -1058,60 +1387,95 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
 
 def cmd_run(args) -> int:
     cfg = _config_from_args(args)
+    zh = cli_i18n.zh_for(cfg)
     if args.voice or args.voice_file:
         from .audio import local_speech
 
         if local_speech.is_local(cfg.stt) and (why := local_speech.problem(cfg.stt)):
-            print(f"error: {why}", file=sys.stderr)
+            print(f"错误：{why}" if zh else f"error: {why}", file=sys.stderr)
             return 2
     if args.live:
         if split_spec(cfg.provider)[0] == "fake":
             print(
-                f"refusing --live: {cfg.provider} is a scripted model that does not look at the screen, "
-                "so it runs in dry-run only. Pick a real model for --live."
+                f"拒绝 --live：{cfg.provider} 是脚本模拟模型，不会看屏幕，只能在试运行下使用。请为 --live 选择真实模型。"
+                if zh
+                else (
+                    f"refusing --live: {cfg.provider} is a scripted model that does not look at the screen, "
+                    "so it runs in dry-run only. Pick a real model for --live."
+                )
             )
             return 2
         if sys.platform == "win32" and args.no_tap:
-            print("Windows live input requires the Esc and user-input hooks. Remove --no-tap.")
+            print(
+                "Windows 的 live 模式需要 Esc 和用户输入钩子，请去掉 --no-tap。"
+                if zh
+                else "Windows live input requires the Esc and user-input hooks. Remove --no-tap."
+            )
             return 2
     # Before the live confirmation and before capture starts.
     if not (args.voice or args.voice_file or (args.text or "").strip()):
-        print("nothing to do: pass --text or --voice/--voice-file")
+        print(
+            "没有任务：请传入 --text 或 --voice/--voice-file"
+            if zh
+            else "nothing to do: pass --text or --voice/--voice-file"
+        )
         return 2
     if args.live:
         cfg.dry_run = False
         if not args.yes_live:
-            print("LIVE mode moves your mouse and types on this computer. Esc twice stops it.")
+            print(
+                "LIVE 模式会移动你的鼠标并在这台电脑上输入文字。连按两次 Esc 可停止。"
+                if zh
+                else "LIVE mode moves your mouse and types on this computer. Esc twice stops it."
+            )
             from .safety.terminal import ask_line
 
             try:
-                answer = ask_line("Type 'live' to continue: ")
+                answer = ask_line("输入 live 后回车继续：" if zh else "Type 'live' to continue: ")
             except EOFError:
-                print("aborted: no terminal to type the confirmation in; use --yes-live to skip it")
+                print(
+                    "已中止：没有可用于输入确认的终端；可用 --yes-live 跳过确认"
+                    if zh
+                    else "aborted: no terminal to type the confirmation in; use --yes-live to skip it"
+                )
                 return 2
             except Exception as exc:  # the flush failed: never read keys typed earlier
-                print(f"aborted: could not clear the keys typed before the prompt ({exc})")
+                print(
+                    f"已中止：无法清空提示前已键入的按键（{exc}）"
+                    if zh
+                    else f"aborted: could not clear the keys typed before the prompt ({exc})"
+                )
                 return 2
             if answer.strip() != "live":
-                print("aborted")
+                print("已中止" if zh else "aborted")
                 return 2
     from .safety.acting import AgentActing
 
     try:
         return asyncio.run(_run_async(args, cfg))
     except KeyboardInterrupt:
-        print("\nstopped (Ctrl+C); held keys released")
+        print("\n已停止（Ctrl+C）；按住的按键已释放" if zh else "\nstopped (Ctrl+C); held keys released")
         return 130
     except AgentActing as exc:
-        print(f"refusing --live: {exc}", file=sys.stderr)
+        print(f"拒绝 --live：{exc}" if zh else f"refusing --live: {exc}", file=sys.stderr)
         return 2
 
 
 # ---------------------------------------------------------------------- replay
+def _replay_zh() -> bool:
+    """Replay takes no config flags: follow the user config's spoken language."""
+    try:
+        return cli_i18n.zh_for(load_config())
+    except Exception:
+        return False
+
+
 def cmd_replay(args) -> int:
     from .brain import timing_table
     from .clock import ActionTiming
     from .telemetry import RunRecordError, iter_run
+
+    zh = _replay_zh()
 
     def emit(text: str, *, file: TextIO = sys.stdout) -> None:
         # Redirected Windows streams may use a code page that can't represent the log.
@@ -1129,7 +1493,7 @@ def cmd_replay(args) -> int:
             default=None,
         )
         if latest is None:
-            emit(f"no runs in {path}")
+            emit(f"{path} 中没有运行记录" if zh else f"no runs in {path}")
             return 1
         path = latest
     events = []
@@ -1139,24 +1503,34 @@ def cmd_replay(args) -> int:
             events.append(event)
     except RunRecordError as exc:
         if not exc.unterminated or not events:
-            emit(f"cannot replay {path}: {exc}", file=sys.stderr)
+            emit(f"无法回放 {path}：{exc}" if zh else f"cannot replay {path}: {exc}", file=sys.stderr)
             return 1
         incomplete = True
         emit(
-            f"warning: {path}: {exc} at the end of the log; showing complete records only",
+            f"警告：{path}：日志末尾的 {exc}；只显示完整的记录"
+            if zh
+            else f"warning: {path}: {exc} at the end of the log; showing complete records only",
             file=sys.stderr,
         )
     except OSError as exc:
-        emit(f"cannot replay {path}: {exc.strerror}", file=sys.stderr)
+        emit(f"无法回放 {path}：{exc.strerror}" if zh else f"cannot replay {path}: {exc.strerror}", file=sys.stderr)
         return 1
     timings = []
-    emit(f"replay {path}")
+    emit(f"回放 {path}" if zh else f"replay {path}")
     for ev in events:
         kind = ev["type"]
         if kind == "session":
-            emit(f"session: provider={ev.get('provider')} decider={ev.get('decider')} live={ev.get('live')}")
+            emit(
+                f"会话：provider={ev.get('provider')} decider={ev.get('decider')} live={ev.get('live')}"
+                if zh
+                else f"session: provider={ev.get('provider')} decider={ev.get('decider')} live={ev.get('live')}"
+            )
         elif kind == "turn":
-            emit(f"[{ev['t']:7.3f}] turn {ev['turn']} frame #{ev['frame_seq']}")
+            emit(
+                f"[{ev['t']:7.3f}] 第 {ev['turn']} 轮，画面 #{ev['frame_seq']}"
+                if zh
+                else f"[{ev['t']:7.3f}] turn {ev['turn']} frame #{ev['frame_seq']}"
+            )
         elif kind == "turn_done":
             for line in (ev.get("text") or "").splitlines():
                 if line.strip():
@@ -1165,9 +1539,15 @@ def cmd_replay(args) -> int:
             fields = {k: ev.get(k) for k in ActionTiming.__dataclass_fields__}
             timings.append(ActionTiming(**fields))
         elif kind == "run_done":
-            emit(f"[{ev['t']:7.3f}] {ev['status']}: {ev.get('summary', '')}")
+            if zh:
+                from .i18n import done_note
+
+                summary = done_note(ev.get("summary", ""), True)
+                emit(f"[{ev['t']:7.3f}] {cli_i18n.result_status(ev['status'])}：{summary}")
+            else:
+                emit(f"[{ev['t']:7.3f}] {ev['status']}: {ev.get('summary', '')}")
     if timings:
-        emit("\n" + timing_table(timings))
+        emit("\n" + timing_table(timings, zh=zh))
     return 1 if incomplete else 0
 
 
@@ -1434,42 +1814,65 @@ def cmd_notes(args) -> int:
     store = AppNotes.in_data_dir(cfg.data_dir)
     if getattr(args, "json", False):
         return _notes_json(args, cfg, store)
+    zh = cli_i18n.zh_for(cfg)
     try:
         match args.notes_cmd or "list":
             case "add":
                 app, lines = store.add(args.app, args.text)
-                print(f"{app}: {len(lines)} of {MAX_LINES} notes")
+                print(f"{app}：{len(lines)}/{MAX_LINES} 条备注" if zh else f"{app}: {len(lines)} of {MAX_LINES} notes")
                 if shown := shown_name_hint(app, _running_apps()):
                     print(
-                        f'note: macOS shows this app as "{shown}" here, and notes are matched by that name, '
-                        f'so these will not be used. Add them under it: freefall notes add "{shown}" "..."',
+                        (
+                            f"提示：macOS 在这里把这个应用显示为“{shown}”，备注按该名称匹配，所以这些备注不会被使用。"
+                            f'请改用这个名字添加：freefall notes add "{shown}" "..."'
+                            if zh
+                            else (
+                                f'note: macOS shows this app as "{shown}" here, and notes are matched by that name, '
+                                f'so these will not be used. Add them under it: freefall notes add "{shown}" "..."'
+                            )
+                        ),
                         file=sys.stderr,
                     )
             case "remove":
                 app = store.remove(args.app)
                 if app is None:
-                    print(f"no notes for {args.app.strip()}")
+                    print(f"{args.app.strip()} 没有备注" if zh else f"no notes for {args.app.strip()}")
                     return 1
-                print(f"removed the notes for {app}")
+                print(f"已删除 {app} 的备注" if zh else f"removed the notes for {app}")
             case "clear":
                 store.clear()
-                print("removed all app notes")
+                print("已删除所有应用备注" if zh else "removed all app notes")
             case _:
                 notes = store.all()
                 if not notes:
-                    print('no app notes yet: freefall notes add <App> "<note>"')
+                    print(
+                        '还没有应用备注：freefall notes add <应用名> "<备注>"'
+                        if zh
+                        else 'no app notes yet: freefall notes add <App> "<note>"'
+                    )
                 for app, lines in notes.items():
                     print(f"{app}:")
                     for line in lines:
                         print(f"  - {line}")
                 print(
-                    f"(up to {MAX_APPS} apps, {MAX_LINES} notes each, {MAX_CHARS} characters per note; "
-                    f"stored in {store.path})"
+                    (
+                        f"（最多 {MAX_APPS} 个应用，每个应用最多 {MAX_LINES} 条备注，每条最多 {MAX_CHARS} 个字符；"
+                        f"保存在 {store.path}）"
+                        if zh
+                        else (
+                            f"(up to {MAX_APPS} apps, {MAX_LINES} notes each, {MAX_CHARS} characters per note; "
+                            f"stored in {store.path})"
+                        )
+                    )
                 )
                 if not cfg.app_notes:
-                    print("note: app_notes is off in the config, so these are not sent to the model")
+                    print(
+                        "提示：配置中关闭了 app_notes，因此这些备注不会发送给模型"
+                        if zh
+                        else "note: app_notes is off in the config, so these are not sent to the model"
+                    )
     except AppNotesError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"错误：{exc}" if zh else f"error: {exc}", file=sys.stderr)
         return 2
     return 0
 
