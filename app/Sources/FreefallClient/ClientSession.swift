@@ -789,10 +789,13 @@ public final class ClientSession {
             frontPID: front?.processIdentifier, keysPID: executor.targetPID(at: nil))
         s.frames_held = framesHeld?.why.rawValue
         s.frames_held_since = framesHeld?.since
-        // Only on change, and the pointer only coarsely, to keep traffic low.
+        // Sent on every tick, not only on change: the brain's safety gate
+        // trusts a focus report only once it arrives 1.2 s after a
+        // focus-moving line ran, so a one-off report that came too early
+        // would never be replaced and the focused element would stay unknown.
+        // The pointer is kept coarse so each report stays small.
         var coarse = s
         coarse.pointer = .init(x: (p.x / 50).rounded() * 50, y: (p.y / 50).rounded() * 50)
-        guard coarse != lastState else { return }
         lastState = coarse
         var data = (try? JSONValue.from(s)) ?? [:]
         if case .object(var o) = data {
