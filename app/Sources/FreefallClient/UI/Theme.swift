@@ -134,13 +134,13 @@ public enum BuddyState: String, CaseIterable, Sendable {
     public var word: String {
         switch self {
         case .idle: return ""
-        case .listening: return "Listening"
-        case .thinking: return "Thinking"
-        case .working: return "Working"
-        case .waiting: return "Waiting for you"
-        case .paused: return "Paused"
-        case .error: return "Error"
-        case .done: return "Done"
+        case .listening: return NSLocalizedString("Listening", comment: "")
+        case .thinking: return NSLocalizedString("Thinking", comment: "")
+        case .working: return NSLocalizedString("Working", comment: "")
+        case .waiting: return NSLocalizedString("Waiting for you", comment: "")
+        case .paused: return NSLocalizedString("Paused", comment: "")
+        case .error: return NSLocalizedString("Error", comment: "")
+        case .done: return NSLocalizedString("Done", comment: "")
         }
     }
 

@@ -44,36 +44,36 @@ public struct CompanionNotice: Equatable, Sendable {
         let short: String
         switch code {
         case "timeout":
-            short = "Took too long, so I stopped"
+            short = tr("Took too long, so I stopped")
         case "stuck":
-            short = "Stuck on the same step, so I stopped"
+            short = tr("Stuck on the same step, so I stopped")
         case "max_turns":
-            short = "Ran out of steps before finishing"
+            short = tr("Ran out of steps before finishing")
         case "unverified":
-            short = "Done, but I could not confirm it"
+            short = tr("Done, but I could not confirm it")
         case "instant":
-            short = "That command did not run"
+            short = tr("That command did not run")
         case "insert":
-            short = "Insert did not run"
+            short = tr("Insert did not run")
         case "agent_acting":
-            short = "Another agent is acting"
+            short = tr("Another agent is acting")
         case "acting_lock":
-            short = "Cannot create the acting lock"
+            short = tr("Cannot create the acting lock")
         case "audio", "audio_busy", "audio_empty":
-            short = "I could not hear that"
+            short = tr("I could not hear that")
         case "capture_start":
-            short = "Screen capture stopped"
+            short = tr("Screen capture stopped")
         default:
             if lower.contains("401") || lower.contains("403") || lower.contains("api key") || lower.contains("unauthorized") {
-                short = "The model refused the key"
+                short = tr("The model refused the key")
             } else if lower.contains("429") || lower.contains("quota") || lower.contains("rate limit") {
-                short = "The model is busy or out of quota"
+                short = tr("The model is busy or out of quota")
             } else if lower.contains("timed out") || lower.contains("took longer") || lower.contains("timeout") {
-                short = "The model took too long"
+                short = tr("The model took too long")
             } else if lower.contains("connect") || lower.contains("network") || lower.contains("offline") {
-                short = "Could not reach the model"
+                short = tr("Could not reach the model")
             } else {
-                short = "That did not work"
+                short = tr("That did not work")
             }
         }
         return CompanionNotice(short: short, full: msg.isEmpty ? short : msg)
@@ -85,23 +85,24 @@ public struct CompanionNotice: Equatable, Sendable {
     public static func reconnecting(reason: String, attempt: Int, of total: Int) -> CompanionNotice {
         let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         return CompanionNotice(
-            short: "Lost the brain. Reconnecting",
-            full: "Freefall lost its connection to the brain" + (why.isEmpty ? "" : " (\(why))")
-                + ". It is reconnecting by itself (try \(attempt) of \(total)). Nothing runs until it is back.")
+            short: tr("Lost the brain. Reconnecting"),
+            full: String(format: tr("Freefall lost its connection to the brain%@. It is reconnecting by itself (try %lld of %lld). Nothing runs until it is back."),
+                         why.isEmpty ? "" : " (\(why))", attempt, total))
     }
 
     /// Back after a lost connection.
-    public static let reconnected = CompanionNotice(
-        short: "Back online",
-        full: "Freefall is connected to the brain again. A task that was running when the connection dropped was stopped; ask again to run it.")
+    public static var reconnected: CompanionNotice {
+        CompanionNotice(short: tr("Back online"),
+                        full: tr("Freefall is connected to the brain again. A task that was running when the connection dropped was stopped; ask again to run it."))
+    }
 
     /// Every try failed: the user decides what next.
     public static func gaveUp(reason: String, tries: Int) -> CompanionNotice {
         let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         return CompanionNotice(
-            short: "Can't reach the brain",
-            full: "Freefall could not reach the brain after \(tries) tries" + (why.isEmpty ? "" : " (\(why))")
-                + ". Check Settings > Brain, or ask again to try once more.")
+            short: tr("Can't reach the brain"),
+            full: String(format: tr("Freefall could not reach the brain after %lld tries%@. Check Settings > Brain, or ask again to try once more."),
+                         tries, why.isEmpty ? "" : " (\(why))"))
     }
 }
 

@@ -67,18 +67,18 @@ struct ModeSegments: View {
 extension InputMode {
     var title: String {
         switch self {
-        case .dryRun: return "Dry-run"
-        case .background: return "Background"
-        case .drive: return "Drive"
-        case .guide: return "Guide"
+        case .dryRun: return tr("Dry-run")
+        case .background: return tr("Background")
+        case .drive: return tr("Drive")
+        case .guide: return tr("Guide")
         }
     }
     var note: String {
         switch self {
-        case .dryRun: return "Shows what it would do. Nothing is clicked."
-        case .background: return "Acts in your apps while you keep working. Your pointer stays put."
-        case .drive: return "Uses your real mouse and keyboard. Move to take over."
-        case .guide: return "Explains, points and draws. You do the clicking; it never acts."
+        case .dryRun: return tr("Shows what it would do. Nothing is clicked.")
+        case .background: return tr("Acts in your apps while you keep working. Your pointer stays put.")
+        case .drive: return tr("Uses your real mouse and keyboard. Move to take over.")
+        case .guide: return tr("Explains, points and draws. You do the clicking; it never acts.")
         }
     }
 }
@@ -116,7 +116,7 @@ struct SectionHeader: View {
     var trailing: AnyView? = nil
     var body: some View {
         HStack {
-            Text(text).font(T.caption).foregroundStyle(P.ink3)
+            Text(LocalizedStringKey(text)).font(T.caption).foregroundStyle(P.ink3)
             Spacer()
             trailing
         }
@@ -182,7 +182,7 @@ struct CanopySwitch: ToggleStyle {
 struct FormHeader: View {
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(T.caption).foregroundStyle(P.ink3) }
+    var body: some View { Text(LocalizedStringKey(text)).font(T.caption).foregroundStyle(P.ink3) }
 }
 
 func formatDuration(_ s: Double) -> String {

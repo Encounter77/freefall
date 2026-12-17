@@ -115,8 +115,8 @@ public final class LaunchAtLogin {
     public var note: String? {
         if let lastError { return lastError }
         switch service.state {
-        case .needsApproval: return "Approve Freefall in System Settings > General > Login Items."
-        case .unavailable: return "Available once Freefall runs as an app from its bundle."
+        case .needsApproval: return NSLocalizedString("Approve Freefall in System Settings > General > Login Items.", comment: "")
+        case .unavailable: return NSLocalizedString("Available once Freefall runs as an app from its bundle.", comment: "")
         default: return nil
         }
     }

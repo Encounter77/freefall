@@ -127,9 +127,9 @@ struct OnboardingView: View {
 
     var primaryTitle: String {
         switch flow.step {
-        case .share: return "I understand"
-        case .practice: return "Done"
-        default: return "Continue"
+        case .share: return tr("I understand")
+        case .practice: return tr("Done")
+        default: return tr("Continue")
         }
     }
 
@@ -284,8 +284,8 @@ struct OnboardingView: View {
 
     var footerNote: String? {
         switch flow.step {
-        case .permissions: return "\(grantedCount) of 3 allowed"
-        case .practice where !flow.canFinish(facts): return "Agree to what is sent first"
+        case .permissions: return String(format: tr("%lld of 3 allowed"), grantedCount)
+        case .practice where !flow.canFinish(facts): return tr("Agree to what is sent first")
         default: return nil
         }
     }
@@ -296,14 +296,14 @@ struct OnboardingView: View {
 
     var copy: Copy {
         switch flow.step {
-        case .agent: return Copy(title: "Pick your agent", subtitle: "It plans every step. Use an account already on this Mac, or set one up.")
-        case .share: return Copy(title: "What is sent, and to whom", subtitle: "Nothing leaves your Mac until you agree.")
+        case .agent: return Copy(title: tr("Pick your agent"), subtitle: tr("It plans every step. Use an account already on this Mac, or set one up."))
+        case .share: return Copy(title: tr("What is sent, and to whom"), subtitle: tr("Nothing leaves your Mac until you agree."))
         case .permissions:
             return grantedCount == 3
-                ? Copy(title: "All allowed", subtitle: "Freefall can see, hear and act. Nothing more to do here.")
-                : Copy(title: "Let Freefall see, hear and act", subtitle: "Allowed ones fold away. Each button opens the right page in System Settings.")
-        case .voice: return Copy(title: "Talk to it", subtitle: "Pick a speech model to keep your voice on this Mac. Answers appear written on screen.")
-        case .practice: return Copy(title: "Try it safely", subtitle: "Optional. A practice app, right here; nothing on your Mac is touched.")
+                ? Copy(title: tr("All allowed"), subtitle: tr("Freefall can see, hear and act. Nothing more to do here."))
+                : Copy(title: tr("Let Freefall see, hear and act"), subtitle: tr("Allowed ones fold away. Each button opens the right page in System Settings."))
+        case .voice: return Copy(title: tr("Talk to it"), subtitle: tr("Pick a speech model to keep your voice on this Mac. Answers appear written on screen."))
+        case .practice: return Copy(title: tr("Try it safely"), subtitle: tr("Optional. A practice app, right here; nothing on your Mac is touched."))
         }
     }
 
@@ -347,7 +347,7 @@ struct OnboardingView: View {
                 privateAppRow
                 Text(state.sendingText + ".").font(.callout).foregroundStyle(OB.ink2)
             } else {
-                Text(Disclosure.privateModeHint + " Turn it on here or later in Settings > Privacy.")
+                Text(Disclosure.privateModeHint + tr(" Turn it on here or later in Settings > Privacy."))
                     .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -415,7 +415,7 @@ struct OnboardingView: View {
         HStack(spacing: 12) {
             Image(systemName: p.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(OB.ink2)
                 .frame(width: 28).accessibilityHidden(true)
-            Text(p.name).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+            Text(LocalizedStringKey(p.name)).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
             Spacer()
             OBStatusTag(on: true, onText: "Allowed")
         }
@@ -436,8 +436,8 @@ struct OnboardingView: View {
                 .background(RoundedRectangle(cornerRadius: 10).fill(OB.surface))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(p.name).font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
-                Text(p.why).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                Text(LocalizedStringKey(p.name)).font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
+                Text(LocalizedStringKey(p.why)).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
                 if isMic, let note = micNote { Text(note).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink) }
             }
             .accessibilityElement(children: .combine)
@@ -445,7 +445,7 @@ struct OnboardingView: View {
             OBStatusTag(on: false, onText: "Allowed", offText: current ? "Next" : "Not yet")
                 .accessibilityElement(children: .ignore)
                 .obLabel("\(p.name): not allowed yet")
-            Button(button) {
+            Button(LocalizedStringKey(button)) {
                 if isMic {
                     Task { await mic.resolve { PermissionsModel.open(p.pane) } }
                 } else {
@@ -464,8 +464,8 @@ struct OnboardingView: View {
 
     var micNote: String? {
         switch mic.status {
-        case .denied: return "Turn on Freefall in Privacy & Security > Microphone."
-        case .restricted: return "Your Mac restricts microphone access."
+        case .denied: return tr("Turn on Freefall in Privacy & Security > Microphone.")
+        case .restricted: return tr("Your Mac restricts microphone access.")
         default: return nil
         }
     }
@@ -486,7 +486,7 @@ struct OnboardingView: View {
                     .obLabel("Practice: \(guide.caption)")
             }
             HStack(spacing: 10) {
-                Button(hasKey ? "Or try a dry run on your own screen" : "Or try \u{201C}\(AppState.instantDemoText)\u{201D} on your screen") {
+                Button(hasKey ? tr("Or try a dry run on your own screen") : String(format: tr("Or try “%@” on your screen"), AppState.instantDemoText)) {
                     hasKey ? state.runDemo() : state.runInstantDemo()
                 }
                 .buttonStyle(OBTextButton(accent: true))
@@ -503,12 +503,12 @@ struct OnboardingView: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 safetyRow(lead: HStack(spacing: 4) { OBKeycap(text: "esc", small: true); OBKeycap(text: "esc", small: true) },
-                          text: "Press Esc twice to stop everything, any time.",
+                          text: tr("Press Esc twice to stop everything, any time."),
                           spoken: "Press Escape twice to stop everything, any time.")
                 safetyRow(lead: Image(systemName: "hand.raised.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(OB.ink),
                           text: state.confirmRisky
-                            ? "It asks first before sends, deletes, purchases, payments and passwords."
-                            : "Asking first is off. Turn it on in Settings > Safety.")
+                            ? tr("It asks first before sends, deletes, purchases, payments and passwords.")
+                            : tr("Asking first is off. Turn it on in Settings > Safety."))
             }
             VStack(spacing: 10) {
                 OBSwitch(title: "Open Freefall at login", detail: launchNote,
@@ -541,11 +541,11 @@ struct OnboardingView: View {
     /// Only a shortcut that works on this Mac is offered; a clash is said plainly.
     var openLine: some View {
         let open = state.workingOpenShortcut
-        let fallback = "Open Freefall any time from its menu-bar icon, or open the app again from Finder."
+        let fallback = tr("Open Freefall any time from its menu-bar icon, or open the app again from Finder.")
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 if let open { OBKeycap(text: open.display) }
-                Text(open == nil ? fallback : "opens Freefall from any app, even when its menu-bar icon is hidden.")
+                Text(open == nil ? fallback : tr("opens Freefall from any app, even when its menu-bar icon is hidden."))
                     .font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -563,8 +563,11 @@ struct OnboardingView: View {
     var demoLine: String? {
         switch state.demo {
         case .idle: return nil
-        case .running: return state.brainNote ?? "Planning on your screen"
-        case .done(let n, _): return state.demoInstant ? "Ran instantly. Dry run, nothing moved." : "Planned \(n) step\(n == 1 ? "" : "s"). Nothing was clicked."
+        case .running: return state.brainNote ?? tr("Planning on your screen")
+        case .done(let n, _):
+            if state.demoInstant { return tr("Ran instantly. Dry run, nothing moved.") }
+            return n == 1 ? String(format: tr("Planned %lld step. Nothing was clicked."), n)
+                : String(format: tr("Planned %lld steps. Nothing was clicked."), n)
         case .failed(let why): return why
         }
     }
@@ -616,12 +619,12 @@ enum GuidePhase: Int, CaseIterable {
 
     var caption: String {
         switch self {
-        case .idle: return "Watch it search a practice app."
-        case .asked: return "You said: search the directory for Jev."
-        case .clickField: return "Clicking the search field"
-        case .typing: return "Typing Jev"
-        case .pressSearch: return "Pressing Search"
-        case .done: return "Done. Your pointer never moved."
+        case .idle: return tr("Watch it search a practice app.")
+        case .asked: return tr("You said: search the directory for Jev.")
+        case .clickField: return tr("Clicking the search field")
+        case .typing: return tr("Typing Jev")
+        case .pressSearch: return tr("Pressing Search")
+        case .done: return tr("Done. Your pointer never moved.")
         }
     }
 }
@@ -647,7 +650,7 @@ struct OBFieldLook: View {
     var menu = false
     var body: some View {
         HStack {
-            Text(text).font(mono ? .system(.body, design: .monospaced) : .body)
+            Text(LocalizedStringKey(text)).font(mono ? .system(.body, design: .monospaced) : .body)
                 .foregroundStyle(placeholder ? OB.ink2 : OB.ink).lineLimit(1)
             Spacer(minLength: 4)
             if menu { Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(OB.ink2) }

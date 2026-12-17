@@ -38,7 +38,7 @@ extension OnboardingView {
         let r = Disclosure.recipients(provider: provider, model: model, liveProvider: nil,
                                       openAIKey: state.keyIsSaved("OPENAI_API_KEY"),
                                       localBaseURL: state.localBaseURL, voiceLocal: state.voiceStaysLocal)
-        return r.isEmpty ? "Data stays on this Mac" : "Data goes to \(Disclosure.list(r))"
+        return r.isEmpty ? tr("Data stays on this Mac") : String(format: tr("Data goes to %@"), Disclosure.list(r))
     }
 
     func pick(_ name: String) {
@@ -52,7 +52,7 @@ extension OnboardingView {
 
     /// Under the Demo model. Not "nothing leaves this Mac": with a saved key,
     /// speech to text and the safety check still go to that company.
-    static let demoLine = "Demo runs on this Mac and never acts. It shows a plan and where it would act. Pick a real model to get work done."
+    static let demoLine = tr("Demo runs on this Mac and never acts. It shows a plan and where it would act. Pick a real model to get work done.")
 
     @ViewBuilder var agentStep: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -137,7 +137,7 @@ extension OnboardingView {
                     Text(cli.accountName).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
                     Text("Signed in on this Mac").font(.callout).foregroundStyle(OB.ink2)
                 }
-                Text(cli.cardLine).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                Text(LocalizedStringKey(cli.cardLine)).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
                 if case .provider(let name) = cli.route {
                     Text(dataLine(name)).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink)
                 }
@@ -149,7 +149,7 @@ extension OnboardingView {
                     .font(.system(.callout, weight: .semibold)).foregroundStyle(OB.accentText).labelStyle(.titleAndIcon)
                     .obLabel("\(cli.accountName): selected")
             } else {
-                Button(cli.buttonTitle) { use(cli) }
+                Button(LocalizedStringKey(cli.buttonTitle)) { use(cli) }
                     .buttonStyle(OBSecondaryButton())
                     .obControl(cli.buttonTitle, hint: cli.cardLine)
             }
@@ -212,7 +212,7 @@ extension OnboardingView {
                 } else {
                     Group {
                         if isStatic {
-                            OBFieldLook(text: "Paste your \(chosen.name) key", placeholder: true)
+                            OBFieldLook(text: String(format: tr("Paste your %@ key"), chosen.name), placeholder: true)
                         } else {
                             SecureField("Paste your \(chosen.name) key", text: $keyDraft.value)
                                 .textFieldStyle(.roundedBorder).font(.body)
@@ -220,7 +220,7 @@ extension OnboardingView {
                         }
                     }
                     .obControl("\(chosen.name) API key", hint: "Checked with \(chosen.name), then saved to the login Keychain, never to a file. Return does this.")
-                    Button(keyCheck == .checking ? "Checking" : "Check and save", action: checkAndSaveKey)
+                    Button(keyCheck == .checking ? tr("Checking") : tr("Check and save"), action: checkAndSaveKey)
                         .buttonStyle(OBSecondaryButton())
                         .disabled(!keyDraft.canSave || keyCheck == .checking)
                         .obControl("Check and save key", hint: "Asks \(chosen.name) whether the key works (a free request, no screenshot), then saves it to the login Keychain")

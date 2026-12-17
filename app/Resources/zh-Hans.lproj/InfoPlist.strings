@@ -1,0 +1,7 @@
+/* Freefall app permission prompts (shown by macOS). */
+
+"NSHumanReadableCopyright" = "MIT 许可证";
+"NSScreenCaptureUsageDescription" = "Freefall 需要查看你的屏幕，才能理解你问的内容并核对它自己的操作。";
+"NSMicrophoneUsageDescription" = "按住说话键时，Freefall 会聆听，让你可以语音下达请求。";
+"NSAppleEventsUsageDescription" = "当你要求 Freefall 操作 Mac 上的 App 时，它会通过 Apple Events 控制这些 App。";
+"NSAccessibilityUsageDescription" = "Freefall 使用辅助功能替你在 App 中按按钮、输入文字，并在你一碰鼠标或键盘时立即停止。";
