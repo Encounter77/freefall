@@ -48,6 +48,9 @@ public enum OpenTarget: Equatable, Sendable {
         "home": "", "home folder": "", "desktop": "Desktop", "documents": "Documents", "downloads": "Downloads",
         "pictures": "Pictures", "music": "Music", "movies": "Movies", "public": "Public",
         "applications": "/Applications",
+        // Chinese folder names, the way Finder shows them on a Chinese Mac.
+        "下载": "Downloads", "桌面": "Desktop", "文档": "Documents", "文稿": "Documents",
+        "图片": "Pictures", "音乐": "Music", "影片": "Movies", "公用": "Public", "应用程序": "/Applications",
     ]
 
     public static func appDirectories(home: String) -> [String] {

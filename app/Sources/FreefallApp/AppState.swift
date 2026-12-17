@@ -408,7 +408,7 @@ final class AppState: ObservableObject {
         model = d.string(forKey: "model") ?? "deepseek-flash"
         driveConsent = d.bool(forKey: "driveConsent")
         confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
-        let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
+        let storedCountdown = d.object(forKey: "countdown") as? Int ?? 8
         countdown = min(10, max(1, storedCountdown))
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true

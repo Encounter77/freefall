@@ -124,6 +124,19 @@ _BROWSER_NAMES = frozenset(
         "epiphany",
         "gnome web",
         "konqueror",
+        # Chinese browsers: macOS shows the localized app name, Windows the exe name.
+        "quark",
+        "夸克",
+        "qq浏览器",
+        "qqbrowser",
+        "360安全浏览器",
+        "360极速浏览器",
+        "360极速浏览器x",
+        "uc浏览器",
+        "搜狗浏览器",
+        "搜狗高速浏览器",
+        "百度浏览器",
+        "2345加速浏览器",
     }
 )
 # Families with channels and editions: "Google Chrome Canary", "Firefox

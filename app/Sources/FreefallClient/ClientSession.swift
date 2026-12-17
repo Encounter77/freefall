@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import Foundation
 import FreefallCore
 
@@ -625,6 +626,14 @@ public final class ClientSession {
 
     func sendFrame(_ f: CapturedFrame) {
         guard connection.isOpen, mayTalk else { return }
+        if isScreenLocked() {
+            if !lockNoteShown {
+                lockNoteShown = true
+                overlay?.model.showError(tr("Screen locked. Unlock to continue."))
+            }
+            return
+        }
+        lockNoteShown = false
         lastCaptureFailure = nil
         lastFrameSeq = max(lastFrameSeq, f.seq)
         // A frame goes out: whatever held frames before (even a capture that
@@ -735,6 +744,17 @@ public final class ClientSession {
     var framesHeld: (why: SecureFieldMask.Hold, since: Double)?
     /// The last frame seq sent this session, across capture restarts.
     var lastFrameSeq: UInt32 = 0
+    /// True while the Mac's screen is locked (login window): frames of the
+    /// login screen show nothing a plan can act on, so sending them only
+    /// makes the planner retry until its turn limit. Hold them and say why.
+    /// Replaceable in tests.
+    var isScreenLocked: () -> Bool = { ClientSession.screenIsLocked() }
+    var lockNoteShown = false
+
+    static func screenIsLocked() -> Bool {
+        guard let s = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (s["CGSSessionScreenIsLocked"] as? Bool) ?? false
+    }
 
     func heldFrames(_ why: SecureFieldMask.Hold?, since: Double) {
         framesHeld = why.map { ($0, since) }

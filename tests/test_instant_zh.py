@@ -94,3 +94,11 @@ def test_politeness_and_trailing_punctuation():
 def test_english_still_matches():
     assert zh("scroll down") == Intent("scroll", dy=DEFAULT_NOTCHES * NOTCH_PX)
     assert zh("click") == Intent("click")
+
+
+def test_chinese_browsers_are_browsers():
+    from freefall.instant import is_browser
+
+    for name in ("夸克", "QQ浏览器", "360安全浏览器", "UC浏览器", "搜狗浏览器"):
+        assert is_browser(name), name
+    assert not is_browser("备忘录")
