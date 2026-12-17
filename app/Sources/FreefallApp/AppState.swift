@@ -105,6 +105,23 @@ enum TaskBook {
         }
         return nil
     }
+
+    /// Marks unfinished records that can never finish as stopped, so they
+    /// leave "Now" and stop counting time: an active or queued record of a
+    /// brain session other than `session` (the app quit mid-task, or the
+    /// brain session ended), or any of them when `session` is nil (history
+    /// loaded at launch, before any session exists). `at` is when the work
+    /// stopped; nil ends it where it started.
+    static func closeUnfinished(_ tasks: inout [TaskRecord], keeping session: String? = nil, at now: Date? = nil) {
+        let prefix = session.map { run(session: $0, task: "") }
+        for i in tasks.indices {
+            let t = tasks[i]
+            guard t.state == "active" || t.state == "queued" else { continue }
+            if let prefix, t.run?.hasPrefix(prefix) ?? false { continue }
+            tasks[i].state = "stopped"
+            tasks[i].ended = t.ended ?? now ?? t.started
+        }
+    }
 }
 
 enum ConnectionStatus: Equatable { case off, connecting, connected, unreachable(String) }
@@ -594,7 +611,9 @@ final class AppState: ObservableObject {
         return "\(p.name) needs a key. Paste it in Settings > Models."
     }
 
-    var current: TaskRecord? { tasks.first { $0.state == "active" } }
+    var current: TaskRecord? {
+        TaskBook.activeIndex(session: brainSession, in: tasks).map { tasks[$0] }
+    }
     var recent: [TaskRecord] { Array(tasks.filter { $0.state != "active" }.prefix(3)) }
 
     // MARK: - Session
@@ -786,6 +805,7 @@ final class AppState: ObservableObject {
             self.status = .connected
             self.brainSession = created.session
             self.brainReportsVoiceLocal = created.voice_local
+            self.retireUnfinishedTasks(keeping: created.session)
             self.rememberedTaskIDs.removeAll()
             self.sendMemory()  // before any queued request, so its plan gets it
             let queued = self.pendingText
@@ -812,6 +832,8 @@ final class AppState: ObservableObject {
             self.status = .unreachable(why)
             self.failPending(why)
             if self.live { self.endLive(notify: false) }
+            // The brain session is gone: a task still active in it can never finish.
+            self.retireUnfinishedTasks(keeping: nil)
             if lost { self.recover(after: why) }
         }
         s.events.liveState = { [weak self, weak s] l in
@@ -1220,6 +1242,14 @@ final class AppState: ObservableObject {
 
     // MARK: - Task bookkeeping
 
+    /// Closes records of brain sessions that are gone (`keeping` nil: all of
+    /// them), saving the change when anything ended.
+    private func retireUnfinishedTasks(keeping session: String?) {
+        let before = tasks
+        TaskBook.closeUnfinished(&tasks, keeping: session, at: Date())
+        if tasks != before { HistoryStore.save(tasks, session: brainSession) }
+    }
+
     func taskUpdated(_ t: TaskUpdated) {
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
@@ -1287,7 +1317,11 @@ enum HistoryStore {
     }
     static func load() -> [TaskRecord] {
         guard enabled, let d = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([TaskRecord].self, from: d)) ?? []
+        var tasks = (try? JSONDecoder().decode([TaskRecord].self, from: d)) ?? []
+        // Still active or queued at launch: that session is gone (the app
+        // quit mid-task), so it can never finish and must not sit in "Now".
+        TaskBook.closeUnfinished(&tasks)
+        return tasks
     }
     static func save(_ t: [TaskRecord], session: String?) {
         guard enabled else { return }

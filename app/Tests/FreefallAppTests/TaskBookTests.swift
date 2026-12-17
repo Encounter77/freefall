@@ -96,3 +96,47 @@ private func step(_ id: String, _ line: String) -> Step {
     #expect(!tasks.contains { $0.id == "stale" })
     #expect(tasks.contains { $0.title == "B" && $0.state == "active" })
 }
+
+@Test func unfinishedRecordsOfEarlierSessionsAreClosedWhenTheSessionEnds() {
+    let start = Date(timeIntervalSince1970: 1000)
+    let old = TaskRecord(id: "old", run: "s_old/1", title: "Interrupted", state: "active", started: start, mode: "background")
+    let queued = TaskRecord(id: "queued", run: "s_old/2", title: "Waiting", state: "queued", started: start, mode: "background")
+    let live = TaskRecord(id: "live", run: "s_new/1", title: "Running", state: "active", started: start, mode: "background")
+    let done = TaskRecord(id: "done", run: "s_old/3", title: "Finished", state: "done", started: start, ended: start.addingTimeInterval(4),
+                          mode: "background")
+    var tasks = [old, queued, live, done]
+
+    TaskBook.closeUnfinished(&tasks, keeping: "s_new", at: start.addingTimeInterval(20))
+    #expect(tasks[0].state == "stopped" && tasks[0].ended == start.addingTimeInterval(20))
+    #expect(tasks[1].state == "stopped" && tasks[1].ended == start.addingTimeInterval(20))
+    #expect(tasks[2].state == "active" && tasks[2].ended == nil)  // this session's run stays
+    #expect(tasks[3].state == "done" && tasks[3].ended == start.addingTimeInterval(4))
+
+    // A disconnect closes this session's runs too; history has no live session.
+    TaskBook.closeUnfinished(&tasks, keeping: nil, at: start.addingTimeInterval(30))
+    #expect(tasks[2].state == "stopped" && tasks[2].ended == start.addingTimeInterval(30))
+    // Loaded history: no end time is known, so the record ends where it started (0 s, not ticking).
+    var loaded = [old]
+    TaskBook.closeUnfinished(&loaded)
+    #expect(loaded[0].state == "stopped" && loaded[0].ended == start)
+}
+
+@MainActor
+@Test func nowShowsOnlyTheActiveTaskOfTheConnectedBrainSession() {
+    let suite = "ai.freefall.app.current-task-tests"
+    guard let store = UserDefaults(suiteName: suite) else { return }
+    store.removePersistentDomain(forName: suite)
+    defer { store.removePersistentDomain(forName: suite) }
+    let state = AppState(store: store)
+    let start = Date(timeIntervalSince1970: 1000)
+    state.brainSession = "s_now"
+    state.tasks = [
+        TaskRecord(id: "stale", run: "s_old/1", title: "Old", state: "active", started: start, mode: "background"),
+        TaskRecord(id: "now", run: "s_now/1", title: "Now", state: "active", started: start, mode: "background"),
+    ]
+    #expect(state.current?.id == "now")
+    state.brainSession = "s_other"
+    #expect(state.current == nil)
+    state.brainSession = nil
+    #expect(state.current == nil)
+}

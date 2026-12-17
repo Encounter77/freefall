@@ -316,6 +316,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     /// "Screen → OpenAI" next to the icon while frames stream, with the full
     /// sentence as tooltip and accessibility label; the bare icon otherwise.
+    /// While idle the title would be the long "shared when you ask" sentence,
+    /// which takes menu-bar space for nothing.
     func refreshIndicator() {
         guard let item = statusItem, let b = item.button else { return }
         let activity = state.menuBarActivity
@@ -323,9 +325,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let label = activity.displayLabel
         let word = label == .idle ? "" : ", \(label.word)"
         if state.status == .connected {
-            item.length = NSStatusItem.variableLength
-            b.imagePosition = .imageLeading
-            b.title = " " + state.menuBarTitle
+            let title = activity.isActive ? state.menuBarTitle : ""
+            item.length = title.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+            b.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+            b.title = title.isEmpty ? "" : " " + title
             b.toolTip = String(format: tr("%@. Hold %@ to talk."), state.sendingText, state.companion.talk.display)
             b.setAccessibilityLabel(String(format: tr("Freefall%@. %@"), word, state.sendingText))
         } else {
