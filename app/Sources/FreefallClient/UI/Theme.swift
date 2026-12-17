@@ -122,11 +122,11 @@ public enum BuddyState: String, CaseIterable, Sendable {
 
     public init(label: String) {
         switch label {
-        case "Listening": self = .listening
-        case "Thinking": self = .thinking
-        case "Working": self = .working
-        case "Paused": self = .paused
-        case "Waiting for you": self = .waiting
+        case "Listening", "聆听中": self = .listening
+        case "Thinking", "思考中": self = .thinking
+        case "Working", "执行中": self = .working
+        case "Paused", "已暂停": self = .paused
+        case "Waiting for you", "等你确认": self = .waiting
         default: self = .idle
         }
     }

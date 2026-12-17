@@ -2250,10 +2250,8 @@ class Brain:
                 self.tasks.activate(self.note_task_id)
         first = await self.ring.wait_first(timeout=5.0)
         if first is None:
-            return RunResult(
-                "error",
-                error="no frames captured (Screen Recording permission? The Mac app also holds frames while Accessibility is off or a focused password field cannot be hidden)",
-            )
+            from ..i18n import no_frames
+            return RunResult("error", error=no_frames(self.cfg.language))
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)
         result = RunResult("max_turns")

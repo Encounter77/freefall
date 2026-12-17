@@ -15,7 +15,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from .. import draw, instant
+from .. import draw, i18n, instant
 from ..app_notes import AppNotes
 from ..audio.local_speech import LocalSpeechError, is_local
 from ..audio.early import EarlyTranscriber, early_enabled
@@ -170,31 +170,42 @@ def log(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
-def failure_message(result) -> str:
+def failure_message(result, *, zh: bool = False) -> str:
     """What the user sees when a planned task ends without `done`: the
     status in plain words, plus the error when there is one (keys scrubbed,
     one line). "without verification" is kept for a model that said done
-    without the screen showing it."""
+    without the screen showing it. Chinese when `zh` (spoken language zh)."""
     reason = " ".join(redact(result.error or "").split())
+    colon = "：" if zh else ": "
+    tail = colon + reason if reason else ""
+
+    def either(en: str, cn: str) -> str:
+        return cn if zh else en
+
     if result.status == "error":
         model = getattr(result, "failed_model", "")
         if model:
-            text = f"Model call failed ({model})" + (f": {reason}" if reason else "")
+            text = either(f"Model call failed ({model})", f"模型调用失败（{model}）") + tail
         else:
-            text = "Task failed" + (f": {reason}" if reason else "")
+            text = either("Task failed", "任务失败") + tail
     elif result.status == "max_turns":
-        unit = "turn" if result.turns == 1 else "turns"
-        text = f"Stopped after {result.turns} {unit} without finishing"
+        if zh:
+            text = f"尝试 {result.turns} 轮后仍未完成，已停止"
+        else:
+            unit = "turn" if result.turns == 1 else "turns"
+            text = f"Stopped after {result.turns} {unit} without finishing"
     elif result.status == "timeout":
-        text = "Task exceeded its time limit"
+        text = either("Task exceeded its time limit", "任务超时")
     elif result.status == "stuck":
         # The repeat guard's reason quotes the repeated lines, which can hold
         # text the model typed: never echoed to the overlay, History or log.
-        text = "Stopped: the same actions kept repeating without progress"
+        text = either("Stopped: the same actions kept repeating without progress",
+                      "已停止：相同的操作反复执行且没有进展")
     elif result.status == "stopped":
-        text = "Task stopped" + (f": {result.summary}" if result.summary and result.summary != "stopped" else "")
+        extra = result.summary if result.summary and result.summary != "stopped" else ""
+        text = either("Task stopped", "任务已停止") + (colon + extra if extra else "")
     else:
-        text = "Task ended without verification" + (f": {reason}" if reason else "")
+        text = either("Task ended without verification", "任务结束但未通过验证") + tail
     return text[:300]
 
 
@@ -205,12 +216,12 @@ def acting_code(exc: AgentActing) -> str:
     return "acting_lock" if isinstance(exc, LockUnavailable) else "agent_acting"
 
 
-def failure_note(result, message: str) -> str:
+def failure_note(result, message: str, *, zh: bool = False) -> str:
     """The History note of a failed task. An unverified run keeps the
     model's claim, marked as unverified so it never reads as a success."""
     if result.status == "unverified" and result.summary:
         claim = " ".join(redact(result.summary).split())
-        return f"Not verified: {claim}"[:300]
+        return (f"未验证：{claim}" if zh else f"Not verified: {claim}")[:300]
     return message
 
 
@@ -370,12 +381,17 @@ class Session:
             self.media_seq += 1
             await self.ws.send(HEADER.pack(kind, self.clock.now(), self.media_seq) + payload)
 
+    @property
+    def zh(self) -> bool:
+        """The spoken language is Chinese: text the brain sends is Chinese."""
+        return i18n.is_zh(getattr(self.cfg, "stt_language", ""))
+
     async def label(self, value):
         if value in ("Paused", "Listening"):
             self.held.clear()
         if value != self.status:
             self.status = value
-            await self.emit("computer.label.updated", label=value)
+            await self.emit("computer.label.updated", label=i18n.label(value, self.zh))
 
     async def request(self, key, kind, timeout, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
@@ -459,7 +475,7 @@ class Session:
             **({"routines": True} if "routines" in self.capabilities else {}),
             **({"owner_proof": self.owner_proof} if self.owner_proof else {}),
         )
-        await self.emit("computer.label.updated", label=self.status)
+        await self.emit("computer.label.updated", label=i18n.label(self.status, self.zh))
         if self.warming is None and split_spec(self.cfg.provider)[0] in WARM_VENDORS:
             self.warming = asyncio.create_task(self.warm_provider())
 
@@ -1091,7 +1107,7 @@ class Session:
                 ),
                 5,
             ):
-                raise ValueError("waiting for a fresh frame")
+                raise ValueError("等待新的屏幕画面超时" if self.zh else "waiting for a fresh frame")
             if self._frame_generation != generation and not allow_held:
                 # Any hold during the wait refuses the action, even one
                 # already cleared by now.
@@ -1154,12 +1170,12 @@ class Session:
             # "asked": the model put a question to the user (spoken as a say
             # line); the user answers with a new request. Not a failure.
             if result.status in ("done", "asked"):
-                self.tasks.note(result.summary or result.status, t.id)
+                self.tasks.note(i18n.done_note(result.summary or result.status, self.zh), t.id)
                 if getattr(b, "recording", None) is not None:
                     candidate = b.recording.candidate(result.status)
             else:
-                message = failure_message(result)
-                self.tasks.note(failure_note(result, message), t.id)
+                message = failure_message(result, zh=self.zh)
+                self.tasks.note(failure_note(result, message, zh=self.zh), t.id)
                 self.stopped.add(t.id)
                 log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
@@ -1187,7 +1203,8 @@ class Session:
 
     async def task_crashed(self, t, exc: Exception) -> None:
         """An unexpected exception ended the task: name it instead of a bare "Task failed"."""
-        message = f"Task failed: {error_text(exc)}"[:300]
+        prefix = "任务失败：" if self.zh else "Task failed: "
+        message = f"{prefix}{error_text(exc)}"[:300]
         self.stopped.add(t.id)
         self.tasks.note(message, t.id)
         log(f"task {t.id} failed: {message}")
@@ -1243,7 +1260,7 @@ class Session:
                 await self.publish_tasks()
                 await b.raw(lines)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
-            self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
+            self.tasks.note(("即时命令：" if self.zh else "instant: ") + "; ".join(b.confirmed), t.id)
             if failed or len(b.timings) < len(lines):
                 self.stopped.add(t.id)
                 why = (
@@ -1257,8 +1274,10 @@ class Session:
                         else "stopped"
                     )
                 )
-                why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
-                await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
+                code = why.split(":")[0]
+                why = i18n.instant_error(code, self.INSTANT_ERRORS.get(code, why), self.zh)
+                tail = f"“{t.title[:80]}” 未执行：{why}" if self.zh else f"“{t.title[:80]}” did not run: {why}"
+                await self.emit("error", code="instant", message=tail[:300])
             else:
                 status = "done"
         except AgentActing as exc:
