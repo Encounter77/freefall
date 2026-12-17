@@ -67,7 +67,7 @@ public enum ModelChoice {
     public static func providerAfterChatGPTOff(previous: String?) -> String {
         guard let previous, BrainLaunch.providers.contains(where: { $0.name == previous }),
               !BrainLaunch.provider(named: previous).scripted, previous != ChatGPTPlan.providerName
-        else { return "OpenAI" }
+        else { return "DeepSeek" }
         return previous
     }
 }

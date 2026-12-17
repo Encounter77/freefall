@@ -55,9 +55,8 @@ def _clear_keys(monkeypatch):
 
 def test_doctor_all_good(monkeypatch):
     _clear_keys(monkeypatch)
-    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
-    monkeypatch.setenv("OPENAI_API_KEY", "x")
-    assert doctor_fixes(ALL_OK, {"openrouter", "openai"}, set(), Config()) == []
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
+    assert doctor_fixes(ALL_OK, {"deepseek"}, set(), Config()) == []
     assert doctor_notes(Config()) == []
 
 
@@ -121,15 +120,16 @@ def test_openai_responses_key(monkeypatch, env):
 def test_serve_dictates_with_deepseek_only_when_it_is_the_planner(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "x")
-    cfg = Config(provider="deepseek:deepseek-flash", decider="local")
+    openai_stt = "openai:gpt-4o-mini-transcribe"
+    cfg = Config(provider="deepseek:deepseek-flash", decider="local", stt=openai_stt)
     assert any("deepseek:asr" in n for n in serve_notes(cfg)) and cfg.stt == "deepseek:asr"
-    other = Config(provider="fake:demo", decider="local")  # voice never goes to a vendor the app did not name
+    other = Config(provider="fake:demo", decider="local", stt=openai_stt)  # voice never goes to a vendor the app did not name
     serve_notes(other)
-    assert other.stt == Config().stt
+    assert other.stt == openai_stt
     monkeypatch.setenv("OPENAI_API_KEY", "x")
-    cfg = Config(provider="deepseek:deepseek-flash", decider="local")
+    cfg = Config(provider="deepseek:deepseek-flash", decider="local", stt=openai_stt)
     serve_notes(cfg)
-    assert cfg.stt == Config().stt
+    assert cfg.stt == openai_stt
 
 
 def test_serve_says_where_the_key_came_from(monkeypatch):

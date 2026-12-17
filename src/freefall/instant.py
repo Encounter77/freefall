@@ -159,6 +159,182 @@ _REPEAT = re.compile(
 )
 
 
+# ------------------------------------------------------------------ Chinese
+# Whole-utterance Chinese phrases, mapped onto the same Intents as English.
+# A phrase with a task in it ("向下滚动并点击确定") matches nothing and goes
+# to the model; only the verb and its object are read here.
+_ZH_CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+_ZH_POLITE = re.compile(r"^(?:请(?:你)?|麻烦(?:你)?|帮我|能不能|可以帮我|可以)\s*")
+_ZH_DROP_TAIL = re.compile(r"(?:[。.，,！!？?~～；;：:…\s]+|吧|呗|好吗|行吗|谢谢)+$")
+_ZH_TASKY = re.compile(
+    r"并且?|然后|之后|接着|再把?|把|给|跟|告诉|搜索|搜一下|查一下|查找|看一下|看看|发给|回复|"
+    r"[，,。.？?！!；;：:、]"
+)
+_ZH_DIRS = {"向上": -1, "往上": -1, "上": -1, "向下": 1, "往下": 1, "下": 1}
+_ZH_DIGIT = r"[0-9零一二两三四五六七八九十]{1,3}"
+_ZH_DIR_RE = r"(向上|往上|向下|往下|上|下)"
+_ZH_NUMERALS = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_ZH_SCROLL_BARE = re.compile(rf"^{_ZH_DIR_RE}滚(?:动)?$")
+_ZH_SCROLL_FEW = re.compile(rf"^{_ZH_DIR_RE}滚(?:动)?\s*(?:一点点|一点|一些|一下)$")
+_ZH_SCROLL_LOT = re.compile(rf"^{_ZH_DIR_RE}滚(?:动)?\s*(?:很多|好多|一大段|一大截|一大块|多点|多一些)$")
+_ZH_SCROLL_N = re.compile(rf"^{_ZH_DIR_RE}滚(?:动)?\s*({_ZH_DIGIT})\s*(?:次|行|下|格)$")
+_ZH_SCROLL_HALF = re.compile(rf"^{_ZH_DIR_RE}滚(?:动)?\s*半(?:页|屏)$")
+_ZH_SCROLL_ONE = re.compile(rf"^{_ZH_DIR_RE}滚(?:动)?\s*(?:一整页|整页|一页|一整屏|整屏|一屏|全页)$")
+_ZH_SCROLL_PAGES = re.compile(rf"^{_ZH_DIR_RE}滚(?:动)?\s*({_ZH_DIGIT})\s*(?:整|全)?页$")
+_ZH_PAGE_DOWN = re.compile(r"^(?:下一页|下页|下一屏|翻页|翻一页|向下翻(?:一)?页|往下翻(?:一)?页|下翻(?:一)?页)$")
+_ZH_PAGE_UP = re.compile(r"^(?:上一页|上页|上一屏|向上翻(?:一)?页|往上翻(?:一)?页|上翻(?:一)?页)$")
+_ZH_TAB = re.compile(r"^(下一|上一)(?:个)?(?:标签|标签页|页签|选项卡)$")
+_ZH_ZOOM_IN = re.compile(r"^放大(?:一下|一点|一些)?$")
+_ZH_ZOOM_OUT = re.compile(r"^缩小(?:一下|一点|一些)?$")
+_ZH_CLICK = re.compile(r"^(?:点击|单击|点一下|点这里|点这儿|点它|点这个)$")
+_ZH_DOUBLE = re.compile(r"^(?:双击|双击一下)$")
+_ZH_RIGHT = re.compile(r"^(?:右键点击|右击|点击右键|右键单击)$")
+_ZH_REPEAT = re.compile(r"^(?:再来一次|再来一遍|再滚一次|再滚一遍|重复一次|重复|继续滚(?:动)?|接着滚(?:动)?)$")
+_ZH_REPEAT_HALF = re.compile(
+    r"^(?:再滚(?:动)?一?(?:点|些)|再多滚(?:动)?一?(?:点|些)|多滚(?:动)?一?(?:点|些)|"
+    r"滚多一?(?:点|些)|再往下(?:滚)?一点|再往上(?:滚)?一点)$"
+)
+_ZH_TYPE_COLON = re.compile(r"^(?:输入|键入|打字)\s*[：:]\s*(.+)$")
+_ZH_TYPE_BARE = re.compile(r"^(?:输入|键入|打字)\s*(.+)$")
+_ZH_OPEN = re.compile(r"^打开\s*(.+)$")
+_ZH_SHORTCUTS = (
+    ("find", re.compile(r"^(?:页内)?查找(?:本页)?$|^页内搜索$|^搜索(?:本页|当前页)$|^查找(?:本页|当前页)$")),
+    ("back", re.compile(r"^(?:返回|后退|后退一页|返回上一页|回到上一页)$")),
+    ("forward", re.compile(r"^前进(?:一页)?$")),
+    ("reload", re.compile(r"^(?:刷新|刷新页面|刷新本页|重新加载|重新加载页面)$")),
+    ("new_tab", re.compile(r"^(?:(?:新建|打开新?)(?:一个)?新?标签页?|新标签页?)$")),
+    ("undo", re.compile(r"^(?:撤销|撤消)$")),
+)
+_ZH_FOLDERS = {
+    "下载": "Downloads", "下载文件夹": "Downloads",
+    "桌面": "Desktop", "桌面文件夹": "Desktop",
+    "文档": "Documents", "文稿": "Documents",
+    "图片": "Pictures", "音乐": "Music", "影片": "Movies",
+    "应用程序": "Applications", "应用程序文件夹": "Applications",
+    "废纸篓": "Trash", "回收站": "Trash",
+    "访达": "Finder",
+}
+_ZH_APP_ALIASES = {"设置": "系统设置", "系统偏好设置": "系统设置"}
+
+
+def _zh_number(tok: str) -> int | None:
+    if tok.isdigit():
+        return int(tok)
+    if not tok or any(c not in "零一二两三四五六七八九十" for c in tok):
+        return None
+    if "十" in tok:
+        left, _, right = tok.partition("十")
+        if len(left) > 1 or len(right) > 1:
+            return None
+        tens = _ZH_NUMERALS.get(left, 1) if left else 1
+        ones = _ZH_NUMERALS.get(right, 0) if right else 0
+        return tens * 10 + ones
+    return _ZH_NUMERALS.get(tok) if len(tok) == 1 else None
+
+
+def _zh_type(body: str) -> Intent | None:
+    body = body.strip()
+    if not body or len(body) > MAX_TYPE_CHARS or "\n" in body or "\r" in body or not body.isprintable():
+        return None
+    return Intent("type", text=body)
+
+
+def _zh_open(rest: str) -> Intent | None:
+    raw = rest.strip()
+    q = _quoted(raw)
+    if q is not None:
+        name, limit = q.strip(), MAX_OPEN_CHARS
+    else:
+        if _ZH_TASKY.search(raw):
+            return None
+        name = re.sub(r"^(?:我的|这个|那个)\s*", "", raw).strip()
+        limit = 20
+    if name in _ZH_FOLDERS:
+        name = _ZH_FOLDERS[name]
+    elif q is None:
+        name = re.sub(r"\s*(?:这个|那个)?(?:文件夹|应用|应用程序)$", "", name).strip()
+        if name in _ZH_FOLDERS:
+            name = _ZH_FOLDERS[name]
+    name = _ZH_APP_ALIASES.get(name, name)
+    if (
+        not name
+        or len(name) > limit
+        or len(name.split()) > 4
+        or not _OPEN_NAME.match(name)
+        or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
+    ):
+        return None
+    return Intent("open", text=name)
+
+
+def _match_zh(text: str, *, last_scroll=None, now=None, platform=None, app=None) -> Intent | None:
+    s = text.strip()
+    while (m := _ZH_POLITE.match(s)) and m.end() > 0:
+        s = s[m.end():].lstrip()
+    s = _ZH_DROP_TAIL.sub("", s).strip()
+    if not s:
+        return None
+
+    def repeat(scale: float) -> Intent | None:
+        if last_scroll is None or now is None:
+            return None
+        t, dx, dy = last_scroll
+        if 0 <= now - t <= REPEAT_WINDOW_S and (dx or dy):
+            return Intent("repeat", dx=dx, dy=dy, scale=scale)
+        return None
+
+    if _ZH_REPEAT.match(s):
+        return repeat(1.0)
+    if _ZH_REPEAT_HALF.match(s):
+        return repeat(0.5)
+    if m := _ZH_SCROLL_BARE.match(s):
+        return Intent("scroll", dy=_ZH_DIRS[m.group(1)] * DEFAULT_NOTCHES * NOTCH_PX)
+    if m := _ZH_SCROLL_FEW.match(s):
+        return Intent("scroll", dy=_ZH_DIRS[m.group(1)] * NOTCH_PX)
+    if m := _ZH_SCROLL_LOT.match(s):
+        return Intent("scroll", dy=_ZH_DIRS[m.group(1)] * 8 * NOTCH_PX)
+    if m := _ZH_SCROLL_N.match(s):
+        n = _zh_number(m.group(2))
+        return Intent("scroll", dy=_ZH_DIRS[m.group(1)] * n * NOTCH_PX) if n is not None and 1 <= n <= MAX_NOTCHES else None
+    if m := _ZH_SCROLL_HALF.match(s):
+        return Intent("scroll", pages=_ZH_DIRS[m.group(1)] * 0.5)
+    if m := _ZH_SCROLL_ONE.match(s):
+        return Intent("scroll", pages=float(_ZH_DIRS[m.group(1)]))
+    if m := _ZH_SCROLL_PAGES.match(s):
+        n = _zh_number(m.group(2))
+        return Intent("scroll", pages=float(_ZH_DIRS[m.group(1)] * n)) if n is not None and 1 <= n <= MAX_PAGES else None
+    if _ZH_PAGE_DOWN.match(s):
+        return Intent("scroll", pages=1.0)
+    if _ZH_PAGE_UP.match(s):
+        return Intent("scroll", pages=-1.0)
+    if m := _ZH_TAB.match(s):
+        return Intent("press", keys=("control", "tab") if m.group(1) == "下一" else ("control", "shift", "tab"))
+    if _ZH_ZOOM_IN.match(s):
+        return Intent("press", keys=("cmd" if resolve_platform(platform) == "macos" else "control", "="))
+    if _ZH_ZOOM_OUT.match(s):
+        return Intent("press", keys=("cmd" if resolve_platform(platform) == "macos" else "control", "-"))
+    if _ZH_CLICK.match(s):
+        return Intent("click")
+    if _ZH_DOUBLE.match(s):
+        return Intent("click", count=2)
+    if _ZH_RIGHT.match(s):
+        return Intent("click", button="right")
+    for name, rx in _ZH_SHORTCUTS:
+        if rx.match(s):
+            if name in BROWSER_ONLY and not is_browser(app):
+                return None
+            return Intent("press", keys=_shortcut_keys(name, platform))
+    if m := _ZH_TYPE_COLON.match(s):
+        return _zh_type(m.group(1))
+    if m := _ZH_TYPE_BARE.match(s):
+        q = _quoted(m.group(1).strip())
+        return _zh_type(q) if q is not None else None
+    if m := _ZH_OPEN.match(s):
+        return _zh_open(m.group(1))
+    return None
+
+
+
 class InstantError(ValueError):
     """A matched command that cannot run here; the message is for the user."""
 
@@ -204,6 +380,10 @@ def match(
     """
     if not isinstance(text, str) or "\n" in text.strip() or len(text) > MAX_TYPE_CHARS + 16:
         return None
+    if _ZH_CJK.search(text):
+        zh = _match_zh(text, last_scroll=last_scroll, now=now, platform=platform, app=app)
+        if zh is not None:
+            return zh
     # Do this before stripping sentence punctuation: a final dot or ! may
     # belong to the address. Keep multi-part requests on the planner path.
     request = _POLITE.sub("", text.strip())

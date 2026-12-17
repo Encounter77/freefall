@@ -48,7 +48,7 @@ def test_install_downloads_a_pinned_revision_and_reports_progress(files):
     assert not local_speech.installed(SPEC)
     folder = local_speech.install(SPEC, steps.append, http=web(files, seen))
     assert local_speech.installed(SPEC) and (folder / "a.onnx").read_bytes() == files["a.onnx"]
-    assert all(u.startswith("https://huggingface.co/org/tiny/resolve/abc123/") for u in seen)
+    assert all(u.startswith("https://hf-mirror.com/org/tiny/resolve/abc123/") for u in seen)
     assert steps == sorted(steps) and steps[-1] == 1.0
     local_speech.remove(SPEC)
     assert not local_speech.installed(SPEC)
@@ -208,3 +208,25 @@ def test_the_catalog_is_pinned_and_each_spec_makes_a_recognizer():
 def test_language_follows_the_user(monkeypatch):
     monkeypatch.setenv("FREEFALL_SPEECH_LANGUAGE", "fr-FR")
     assert local_speech.language(("en", "de", "es", "fr")) == "fr"
+
+
+def test_download_bases_are_china_first(monkeypatch):
+    monkeypatch.delenv("FREEFALL_HF_MIRROR", raising=False)
+    assert local_speech.download_bases() == ["https://hf-mirror.com", "https://huggingface.co"]
+    monkeypatch.setenv("FREEFALL_HF_MIRROR", "https://mirror.example.cn/")
+    assert local_speech.download_bases() == ["https://mirror.example.cn", "https://huggingface.co"]
+
+
+def test_install_falls_back_from_the_mirror_to_huggingface(files, monkeypatch):
+    monkeypatch.delenv("FREEFALL_HF_MIRROR", raising=False)
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        if request.url.host == "hf-mirror.com":
+            return httpx.Response(503)
+        return httpx.Response(200, content=files[request.url.path.rsplit("/", 1)[-1]])
+
+    local_speech.install(SPEC, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert local_speech.installed(SPEC)
+    assert seen[0].startswith("https://hf-mirror.com/") and seen[-1].startswith("https://huggingface.co/")

@@ -107,9 +107,11 @@ class Feed:
         parts = urlsplit(url)
         host = (parts.hostname or "").lower()
         netloc = host if parts.port is None else f"{host}:{parts.port}"
+        # A configured update feed may sit behind a forwarded host; the
+        # allow-list is the hosts of the feed's own api/download bases.
         if parts.scheme != self.scheme or netloc not in self.allowed or parts.username or parts.password:
             raise UpdateError(
-                f"Refused a download from {parts.scheme}://{netloc or '?'}: updates come only from GitHub over HTTPS."
+                f"Refused a download from {parts.scheme}://{netloc or '?'}: updates come only from the update server over HTTPS."
             )
 
     @classmethod
@@ -135,14 +137,56 @@ class Feed:
         )
 
 
+def custom_feed(env: dict) -> Feed | None:
+    """A feed from the environment (a mirror or an in-house release host):
+    FREEFALL_UPDATE_API_BASE, FREEFALL_UPDATE_DOWNLOAD_BASE (both https://,
+    no credentials) and FREEFALL_UPDATE_REPO. Only those hosts may answer;
+    the signed manifest, the shipped keys and the SHA-256 check are the same
+    as for GitHub. None when no variable is set."""
+    api = str(env.get("FREEFALL_UPDATE_API_BASE", "")).strip()
+    download = str(env.get("FREEFALL_UPDATE_DOWNLOAD_BASE", "")).strip()
+    repo = str(env.get("FREEFALL_UPDATE_REPO", "")).strip()
+    if not (api or download or repo):
+        return None
+    api = (api or "https://api.github.com").rstrip("/")
+    download = (download or "https://github.com").rstrip("/")
+    allowed = set()
+    for base in (api, download):
+        parts = urlsplit(base)
+        host = (parts.hostname or "").lower()
+        if parts.scheme != "https" or not host or parts.username or parts.password:
+            raise UpdateError("The update feed must be https:// URLs without credentials.")
+        allowed.add(host if parts.port is None else f"{host}:{parts.port}")
+    return Feed(repo=repo or FEED_REPO, api_base=api, download_base=download, allowed=frozenset(allowed))
+
+
 def default_feed(environ: dict | None = None) -> Feed:
     env = os.environ if environ is None else environ
     test = env.get(TEST_FEED_ENV)
-    if not test:
-        return Feed()
-    keys = env.get(TEST_KEYS_ENV)
-    print(f"note: update feed is the local test feed {test}", file=sys.stderr)
-    return Feed.loopback(test, keys_file=Path(keys) if keys else None)
+    if test:
+        keys = env.get(TEST_KEYS_ENV)
+        print(f"note: update feed is the local test feed {test}", file=sys.stderr)
+        return Feed.loopback(test, keys_file=Path(keys) if keys else None)
+    return custom_feed(env) or Feed()
+
+
+def https_proxy(host: str) -> tuple[str, int] | None:
+    """The http:// proxy for an https request, from HTTPS_PROXY (or ALL_PROXY),
+    unless NO_PROXY names the host. None when there is none or the proxy is
+    not an http:// host:port (SOCKS is not handled here)."""
+    no_proxy = (os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or "").lower()
+    name = host.lower()
+    for pattern in (p.strip() for p in no_proxy.split(",") if p.strip()):
+        if pattern == "*" or name == pattern.lstrip(".") or name.endswith("." + pattern.lstrip(".")):
+            return None
+    raw = (os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+           or os.environ.get("ALL_PROXY") or os.environ.get("all_proxy") or "").strip()
+    if not raw:
+        return None
+    parts = urlsplit(raw if "://" in raw else "http://" + raw)
+    if parts.scheme != "http" or not parts.hostname:
+        return None
+    return parts.hostname, parts.port or 8080
 
 
 # --------------------------------------------------------------------- HTTP
@@ -161,7 +205,12 @@ def _open(feed: Feed, url: str, accept: str, timeout: float):
         feed.check_url(url)
         parts = urlsplit(url)
         if parts.scheme == "https":
-            conn = http.client.HTTPSConnection(parts.hostname, parts.port, timeout=timeout, context=_tls_context())
+            proxy = https_proxy(parts.hostname or "")
+            if proxy is not None:
+                conn = http.client.HTTPSConnection(proxy[0], proxy[1], timeout=timeout, context=_tls_context())
+                conn.set_tunnel(parts.hostname, parts.port or 443)
+            else:
+                conn = http.client.HTTPSConnection(parts.hostname, parts.port, timeout=timeout, context=_tls_context())
         else:
             conn = http.client.HTTPConnection(parts.hostname, parts.port, timeout=timeout)
         path = parts.path or "/"
@@ -181,26 +230,26 @@ def _open(feed: Feed, url: str, accept: str, timeout: float):
             location = resp.getheader("Location")
             conn.close()
             if not location:
-                raise UpdateError("GitHub sent a redirect without a destination.")
+                raise UpdateError("The update server sent a redirect without a destination.")
             url = urljoin(url, location)
             continue
         if resp.status != 200:
             conn.close()
             if resp.status == 404:
-                raise UpdateError("The release or one of its files was not found on GitHub.")
+                raise UpdateError("The release or one of its files was not found on the update server.")
             if resp.status in (403, 429):
-                raise UpdateError("GitHub is limiting requests right now. Try again in an hour.")
-            raise UpdateError(f"GitHub answered {resp.status}. Try again later.")
+                raise UpdateError("The update server is limiting requests right now. Try again in an hour.")
+            raise UpdateError(f"The update server answered {resp.status}. Try again later.")
         return conn, resp
-    raise UpdateError("Too many redirects from GitHub.")
+    raise UpdateError("Too many redirects from the update server.")
 
 
 def _network_words(exc: BaseException) -> str:
     if isinstance(exc, TimeoutError) or "timed out" in str(exc):
-        return "GitHub did not answer within 10 seconds. Check your connection and try again."
+        return "The update server did not answer within 10 seconds. Check your connection and try again."
     if isinstance(exc, ssl.SSLError):
-        return "The secure connection to GitHub failed, so nothing was downloaded."
-    return "Could not reach GitHub. Check your connection and try again."
+        return "The secure connection to the update server failed, so nothing was downloaded."
+    return "Could not reach the update server. Check your connection and try again."
 
 
 def fetch(feed: Feed, url: str, cap: int, accept: str = "application/octet-stream", timeout: float = TIMEOUT) -> bytes:
@@ -216,7 +265,7 @@ def fetch(feed: Feed, url: str, cap: int, accept: str = "application/octet-strea
                 return bytes(out)
             out += chunk
             if len(out) > cap:
-                raise UpdateError("A file from GitHub was larger than allowed, so it was refused.")
+                raise UpdateError("A file from the update server was larger than allowed, so it was refused.")
     finally:
         conn.close()
 
@@ -435,7 +484,7 @@ def _find(feed: Feed, current: tuple[int, int, int], platform: str, keys: list[b
     try:
         releases = json.loads(raw)
     except ValueError:
-        raise UpdateError("GitHub's answer was not readable. Try again later.") from None
+        raise UpdateError("The update server's answer was not readable. Try again later.") from None
     rel = pick_release(releases, current)
     if rel is None:
         return {"status": "up_to_date", "message": "Freefall is up to date."}

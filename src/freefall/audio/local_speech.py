@@ -33,6 +33,26 @@ RATE = 16_000
 THREADS = 4  # more is slower for Parakeet on the machines measured
 CHUNK = 1 << 20
 
+HF_OFFICIAL = "https://huggingface.co"
+HF_MIRROR = "https://hf-mirror.com"
+
+
+def download_bases() -> list[str]:
+    """Where the pinned model files are fetched from, in order. China-first:
+    hf-mirror.com (a mirror of huggingface.co with the same files, so the
+    SHA-256 check below is unchanged) before huggingface.co.
+    FREEFALL_HF_MIRROR (one base URL or a comma-separated list) replaces the
+    mirror; huggingface.co always stays last."""
+    env = os.environ.get("FREEFALL_HF_MIRROR", "").strip()
+    out: list[str] = []
+    for raw in (env if env else HF_MIRROR).split(","):
+        base = raw.strip().rstrip("/")
+        if base and base not in out:
+            out.append(base)
+    if HF_OFFICIAL not in out:
+        out.append(HF_OFFICIAL)
+    return out
+
 
 UNSUPPORTED = (
     "On-device speech needs Python 3.12 or 3.13; Freefall runs on "
@@ -277,18 +297,27 @@ def install(
                         yield chunk
 
             sources = [target, *(d / model.folder / remote for d in (other_copies() if copies is None else copies))]
-            try:
-                ok = any(p.is_file() and p.stat().st_size == size and save(read(p)) for p in sources)
-                if not ok:
-                    with client.stream(
-                        "GET", f"https://huggingface.co/{model.repo}/resolve/{model.revision}/{remote}"
-                    ) as resp:
-                        resp.raise_for_status()
-                        ok = save(resp.iter_bytes(CHUNK))
-            except httpx.HTTPError as exc:
-                raise LocalSpeechError(
-                    f"Download failed ({type(exc).__name__}). Check your connection and try again."
-                ) from exc
+            ok = any(p.is_file() and p.stat().st_size == size and save(read(p)) for p in sources)
+            if not ok:
+                failure: str | None = None
+                mismatched = False
+                for base in download_bases():
+                    try:
+                        with client.stream(
+                            "GET", f"{base}/{model.repo}/resolve/{model.revision}/{remote}"
+                        ) as resp:
+                            resp.raise_for_status()
+                            ok = save(resp.iter_bytes(CHUNK))
+                    except httpx.HTTPError as exc:
+                        failure = type(exc).__name__
+                        continue
+                    if ok:
+                        break
+                    mismatched = True
+                if not ok and not mismatched and failure is not None:
+                    raise LocalSpeechError(
+                        f"Download failed ({failure}). Check your connection and try again."
+                    )
             if not ok:
                 raise LocalSpeechError(f"The downloaded file {name} is not the expected one. Try again.")
             done += size

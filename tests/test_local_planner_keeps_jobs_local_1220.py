@@ -37,8 +37,8 @@ def env(monkeypatch, tmp_path):
 
 def test_defaults_are_hosted():
     # The premise: without this fix, both jobs would go to OpenAI.
-    assert HOSTED_DECIDER.startswith("openai:")
-    assert HOSTED_STT.startswith("openai:")
+    assert HOSTED_DECIDER.startswith("structured:deepseek:")
+    assert HOSTED_STT.startswith("deepseek:")
 
 
 @pytest.mark.parametrize("provider", ["ollama:qwen3-vl:8b", "lmstudio:m", "vllm:m", "openai-compatible:m"])
